@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Home stats desktop draft</title>
+<style>
+  :root {
+    --surface-background: #1a1a17;
+    --surface-muted: #20201c;
+    --surface-elevated: #262621;
+    --surface-foreground: #e9e7de;
+    --surface-elevated-foreground: #e9e7de;
+    --foreground: #e9e7de;
+    --muted-foreground: #9b998f;
+    --border: #3b3b34;
+    --edge: #3b3b34;
+    --chart-1: #7fb7d9;
+    --chart-2: #c7a76b;
+    --radius: 10px;
+    --font-sans: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--surface-background); color: var(--surface-foreground); font-family: var(--font-sans); }
+  .shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); height: 100%; }
+  .sidebar { border-right: 1px solid var(--border); padding: 16px 12px; background: #171714; }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted-foreground); margin-bottom: 18px; }
+  .dot { width: 18px; height: 18px; border-radius: 5px; background: linear-gradient(135deg, #d86b9a, #8f4fd1); }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav div { padding: 7px 9px; border-radius: 7px; font-size: 12.5px; color: #c9c7bd; }
+  .nav div.active { background: #2a2a24; color: #f2f0e7; }
+  main { display: flex; min-width: 0; min-height: 0; overflow: hidden; background: var(--surface-background); }
+  [data-composer-bound="true"] { position: relative; display: flex; min-width: 0; flex: 1; flex-direction: column; height: 100%; background: var(--surface-background); }
+  .old-messages { display: none; }
+  .composer-wrap { display: flex; flex: 1; min-height: 0; align-items: center; justify-content: center; padding-bottom: 6vh; }
+  form[data-prompt-history-search-owner="true"] { position: relative; width: 100%; padding: 0 0 16px; }
+  .chat-input-column { width: min(100%, 48rem); margin-inline: auto; padding-inline: 24px; }
+  .chat-input-column.mb-7 { margin-bottom: 28px; text-align: center; }
+  .chat-input-column.mb-7 h1 { margin: 0; font-size: 30px; font-weight: 400; letter-spacing: -.03em; }
+  .selector { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted-foreground); margin-bottom: 8px; }
+  .selector .project { display: flex; align-items: center; gap: 6px; color: #d7d4ca; }
+  .selector .pdot { width: 14px; height: 14px; border-radius: 4px; background: #c46b9e; }
+  .composer { border: 1px solid var(--border); background: var(--surface-elevated); border-radius: 14px; padding: 12px 12px 8px; min-height: 108px; display: flex; flex-direction: column; justify-content: space-between; }
+  .placeholder { color: #7e7d74; font-size: 14px; padding: 4px 2px; }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+  .lefttools { display: flex; gap: 10px; color: #a09e94; font-size: 16px; }
+  .auto { display: flex; align-items: center; gap: 5px; font-size: 12px; color: #d7d4ca; border: 1px solid var(--border); padding: 4px 8px; border-radius: 7px; }
+  .send { width: 26px; height: 26px; border-radius: 50%; background: #3a3a32; color: #d7d4ca; display: grid; place-items: center; font-size: 13px; }
+  .hint { position: absolute; right: 24px; bottom: 14px; font-size: 10px; color: #6f6e66; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><span class="dot"></span> OpenChamber</div>
+    <div class="nav">
+      <div class="active">New session</div>
+      <div>oCh customize</div>
+      <div>MCP cleanup</div>
+      <div>Bundle rebuild</div>
+    </div>
+  </aside>
+  <main>
+    <div data-composer-bound="true">
+      <div class="old-messages" data-message-id="old-message">Old hidden conversation</div>
+      <div class="composer-wrap">
+        <form data-prompt-history-search-owner="true">
+          <div class="chat-input-column mb-7 text-center">
+            <h1>What are we working on in persnl?</h1>
+          </div>
+          <div class="chat-input-column relative overflow-visible">
+            <div class="selector">
+              <span class="project"><span class="pdot"></span> persnl ⌄</span>
+              <span>Session / Lead</span>
+            </div>
+            <div data-dictation-host="true">
+              <div class="composer">
+                <div class="placeholder" data-chat-input="true" contenteditable="true">Plan, build, or ask. @ to mention, $ for skills, / for commands</div>
+                <div class="toolbar">
+                  <div class="lefttools"><span>⊕</span><span>◈</span><span>⚙</span></div>
+                  <div class="auto">⬡ Auto <span class="send">↑</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </form>
+      </div>
+      <div class="hint">desktop draft mock: stats top, composer bottom</div>
+    </div>
+  </main>
+</div>
+<script src="/home-stats.js"></script>
+</body>
+</html>
