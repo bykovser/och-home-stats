@@ -1,4 +1,4 @@
-// Collapse the chat activity of one turn into one stats line.
+﻿// Collapse the chat activity of one turn into one stats line.
 //
 // OpenChamber already folds a turn's activity when Settings > Chat > Activity
 // is "Collapsed". This script only enriches that native fold row:
@@ -219,6 +219,158 @@
       font: inherit;
     }
     .och-turn-settings-panel .och-set-reset:hover { background: var(--interactive-hover, rgba(255,255,255,.08)); }
+    .och-shell-line {
+      cursor: pointer;
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .och-shell-line:hover .och-shell-chev { color: var(--foreground); }
+    .och-shell-line .och-shell-verb {
+      color: var(--tools-title, var(--foreground));
+      font-weight: 600;
+    }
+    .och-shell-line .och-shell-sep { color: var(--muted-foreground); opacity: .65; }
+    .och-shell-line .och-shell-detail { color: var(--tools-description, var(--muted-foreground)); }
+    .och-shell-more {
+      display: inline-block;
+      margin-inline-start: 5px;
+      padding: 0 5px;
+      border: 1px solid var(--border, #3b3b34);
+      border-radius: 999px;
+      color: var(--muted-foreground);
+      font-size: .78em;
+      line-height: 1.45;
+      vertical-align: 1px;
+    }
+    .och-shell-chev {
+      display: inline-block;
+      margin-inline-start: 5px;
+      color: var(--muted-foreground);
+      transition: transform .15s ease;
+    }
+    .och-shell-line[aria-expanded="true"] .och-shell-chev { transform: rotate(90deg); }
+    .och-shell-panel {
+      margin: 2px 0 8px 20px;
+      padding: 2px 0 2px 12px;
+      border-left: 1px solid var(--border, #3b3b34);
+    }
+    .och-shell-panel[hidden] { display: none; }
+    .och-shell-label {
+      margin-bottom: 3px;
+      color: var(--muted-foreground);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+    }
+    .och-shell-raw {
+      margin: 0 0 7px;
+      padding: 8px 9px;
+      border: 1px solid var(--border, #3b3b34);
+      border-radius: 6px;
+      background: var(--code-background, rgba(0, 0, 0, .18));
+      color: var(--code-foreground, var(--foreground));
+      font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+      font-size: 11.5px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .och-shell-list {
+      margin: 0;
+      padding-inline-start: 18px;
+      color: var(--tools-description, var(--muted-foreground));
+      font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+      font-size: 11.5px;
+      line-height: 1.55;
+    }
+    .och-shell-list li { margin: 2px 0; }
+    .och-shell-list code {
+      color: var(--foreground);
+      font: inherit;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .och-shell-note {
+      margin-top: 6px;
+      color: var(--muted-foreground);
+      font-size: 11px;
+    }
+    .och-img-thumb {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+      width: 64px;
+      height: 36px;
+      margin-inline-start: 2px;
+      padding: 0;
+      overflow: hidden;
+      border: 1px solid var(--border, #3b3b34);
+      border-radius: 5px;
+      background: var(--surface, transparent);
+      cursor: zoom-in;
+      vertical-align: middle;
+    }
+    .och-img-thumb:hover,
+    .och-img-thumb:focus-visible {
+      border-color: var(--muted-foreground);
+      outline: none;
+    }
+    .och-img-thumb[data-och-img-failed="1"] { display: none; }
+    .och-img-thumb img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 4px;
+      pointer-events: none;
+    }
+    .och-img-large {
+      position: relative;
+      display: block;
+      width: fit-content;
+      max-width: min(360px, calc(100% - 24px));
+      margin: 2px 0 8px 18px;
+      padding: 0;
+    }
+    .och-img-large[hidden] { display: none; }
+    .och-img-large img {
+      display: block;
+      width: auto;
+      max-width: 100%;
+      max-height: 280px;
+      object-fit: contain;
+      border: 1px solid var(--border, #3b3b34);
+      border-radius: 6px;
+      background: var(--surface, transparent);
+      cursor: zoom-out;
+    }
+    .och-img-large-close {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border: 1px solid var(--border, #3b3b34);
+      border-radius: 5px;
+      background: var(--surface-elevated, var(--surface, #262621));
+      color: var(--foreground);
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+      opacity: .75;
+    }
+    .och-img-large-close:hover,
+    .och-img-large-close:focus-visible {
+      opacity: 1;
+      outline: none;
+    }
   `;
   document.head.appendChild(style);
 
@@ -754,6 +906,1135 @@
     if (Math.abs(delta) >= 1) wrap.style.marginLeft = `${delta}px`;
   }
 
+  // --- Shell rows and image previews in tool calls -------------------------
+  // A tool row is div[role=button][class~="group/tool"]: the first text span is
+  // the tool name, the description column holds the argument preview. Shell
+  // rows get a semantic summary and an inline raw/numbered command panel; Read
+  // File rows get a small thumbnail and a larger preview on click. Both stay
+  // lazy: no image bytes are fetched until a thumbnail is visible or opened.
+
+  const TOOL_ROW_SELECTOR = '[class~="group/tool"][role="button"]';
+  const IMAGE_EXT_RE = /\.(?:jpe?g|png|webp|gif|avif|bmp)$/i;
+  const IMAGE_PATH_RE = /((?:[A-Za-z]:[\\/]|\\\\|\/)?[^\r\n<>"|?*]*?\.(?:jpe?g|png|webp|gif|avif|bmp))(?=$|[\s)\]}"'`,;])/i;
+  const IMAGE_CACHE_LIMIT = 40;
+  const IMAGE_MAX_BYTES = 12 * 1024 * 1024;
+  const IMAGE_FETCH_LIMIT = 2;
+  const SHELL_DETAIL_LIMIT = 78;
+
+  function currentProjectDirectory() {
+    try {
+      const value = localStorage.getItem('lastDirectory');
+      return typeof value === 'string' ? value.trim() : '';
+    } catch {
+      return '';
+    }
+  }
+
+  const baseName = (value) =>
+    String(value || '')
+      .replace(/[\\/]+$/, '')
+      .split(/[\\/]/)
+      .pop() || String(value || '');
+
+  const clip = (value, limit = SHELL_DETAIL_LIMIT) => {
+    const text = String(value || '').replace(/\s+/g, ' ').trim();
+    return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+  };
+
+  const plainText = (value) =>
+    String(value || '')
+      .replace(/[\u200b-\u200f\u2060\ufeff]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  function shortenPaths(value) {
+    let text = String(value || '');
+    const base = currentProjectDirectory().replace(/[\\/]+$/, '');
+    if (base) {
+      const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      text = text.replace(new RegExp(`${escaped}[\\\\/]`, 'gi'), '');
+    }
+    text = text.replace(/^[\\/]+/, '');
+    text = text.replace(/[A-Za-z]:[\\/][^\s"'`;,)]+/g, (match) => `…\\${baseName(match)}`);
+    text = text.replace(/\\\\[^\s"'`;,)]+/g, (match) => `…\\${baseName(match)}`);
+    return text;
+  }
+
+  // --- Shell parsing --------------------------------------------------------
+
+  const SETUP_PATTERNS = [
+    /^\[(?:System\.)?Text\.Encoding\]::UTF8$/i,
+    /^\[Console\]::OutputEncoding\s*=\s*\[(?:System\.)?Text\.Encoding\]::UTF8$/i,
+    /^\[Console\]::OutputEncoding\s*=\s*\[(?:System\.)?Text\.UTF8Encoding\]::new\(\)$/i,
+    /^\$OutputEncoding\s*=\s*\[(?:System\.)?Text\.Encoding\]::UTF8$/i,
+    /^\$OutputEncoding\s*=\s*(?:New-Object\s+)?(?:System\.)?Text\.UTF8Encoding(?:\s+-ArgumentList\s+.*)?$/i,
+    /^chcp(?:\.com)?\s+65001(?:\s*>\s*\$null)?$/i,
+    /^\$(?:ProgressPreference|ErrorActionPreference|PSNativeCommandUseErrorActionPreference|PSModuleAutoLoadingPreference)\s*=\s*.+$/i,
+    /^\$env:[A-Za-z_][\w]*\s*=\s*.+$/i,
+    /^\$[A-Za-z_][\w]*\s*=\s*(?:'[^']*'|"[^"]*"|\d+|true|false|\$[A-Za-z_][\w]*)$/i,
+    /^(?:cd|Set-Location|Push-Location|sl)\s+(?:'[^']*'|"[^"]*"|[^\s;]+)$/i,
+  ];
+
+  const isSetupSegment = (segment) => SETUP_PATTERNS.some((pattern) => pattern.test(segment.trim()));
+  const isEncodingSetup = (segment) =>
+    /OutputEncoding|chcp|UTF8Encoding|Text\.Encoding/i.test(segment);
+
+  function splitShell(text) {
+    const parts = [];
+    let buffer = '';
+    let quote = '';
+    let depth = 0;
+    for (let index = 0; index < text.length; index += 1) {
+      const char = text[index];
+      if (quote) {
+        buffer += char;
+        if (char === quote) {
+          if (text[index + 1] === quote) {
+            buffer += text[index + 1];
+            index += 1;
+            continue;
+          }
+          if (text[index - 1] !== '`') quote = '';
+        }
+        continue;
+      }
+      if (
+        char === '@' &&
+        (text[index + 1] === '"' || text[index + 1] === "'") &&
+        (index === 0 || /[\s;{(]/.test(text[index - 1]))
+      ) {
+        return { parts: [text], uncertain: true };
+      }
+      if (char === '"' || char === "'" || char === '`') {
+        quote = char;
+        buffer += char;
+        continue;
+      }
+      if (char === '(' || char === '{') depth += 1;
+      else if (char === ')' || char === '}') depth = Math.max(0, depth - 1);
+      if ((char === ';' || char === '\n' || char === '\r') && depth === 0) {
+        if (buffer.trim()) parts.push(buffer.trim());
+        buffer = '';
+        continue;
+      }
+      buffer += char;
+    }
+    if (quote) return { parts: [text], uncertain: true };
+    if (buffer.trim()) parts.push(buffer.trim());
+    return { parts, uncertain: false };
+  }
+
+  function cleanShell(text, truncated) {
+    const split = splitShell(text);
+    if (split.uncertain) return { raw: text, commands: [], setup: 0, utf8: 0, uncertain: true, truncated };
+    const commands = [];
+    let setup = 0;
+    let utf8 = 0;
+    for (const part of split.parts) {
+      const command = part.trim().replace(/^[;&]+|[;&]+$/g, '').trim();
+      if (!command) continue;
+      if (isSetupSegment(command)) {
+        setup += 1;
+        if (isEncodingSetup(command)) utf8 += 1;
+        continue;
+      }
+      commands.push(command);
+    }
+    if (!commands.length) {
+      return { raw: text, commands: [], setup: 0, utf8: 0, uncertain: true, truncated };
+    }
+    const note =
+      setup === 0
+        ? ''
+        : utf8 === setup
+          ? 'UTF-8 setup hidden'
+          : `${setup} setup ${setup === 1 ? 'step' : 'steps'} hidden`;
+    return { raw: text, commands, setup, utf8, note, uncertain: false, truncated };
+  }
+
+  function shellTokens(command) {
+    const tokens = [];
+    let current = '';
+    let quote = '';
+    for (let index = 0; index < command.length; index += 1) {
+      const char = command[index];
+      if (quote) {
+        if (char === quote) {
+          quote = '';
+          continue;
+        }
+        if (char === '`' && quote === '"' && index + 1 < command.length) {
+          current += command[index + 1];
+          index += 1;
+          continue;
+        }
+        current += char;
+        continue;
+      }
+      if (char === '"' || char === "'") {
+        quote = char;
+        continue;
+      }
+      if (/\s/.test(char)) {
+        if (current) tokens.push(current);
+        current = '';
+        continue;
+      }
+      current += char;
+    }
+    if (current) tokens.push(current);
+    return tokens;
+  }
+
+  function optionValue(args, names) {
+    for (let index = 0; index < args.length; index += 1) {
+      const lower = args[index].toLowerCase();
+      for (const name of names) {
+        if (lower === name) return args[index + 1] || '';
+        if (lower.startsWith(`${name}:`) || lower.startsWith(`${name}=`)) {
+          return args[index].slice(name.length + 1);
+        }
+      }
+    }
+    return '';
+  }
+
+  function describeCommand(command) {
+    const text = String(command || '').trim().replace(/^&\s+/, '');
+    if (!text) return null;
+    if (text.startsWith('[')) return { verb: 'powershell', detail: clip(shortenPaths(text), 70) };
+    const assignment = text.match(/^\$[A-Za-z_][\w]*\s*=\s*(.+)$/s);
+    if (assignment && !/^['"]/.test(assignment[1].trim())) {
+      const nested = describeCommand(assignment[1]);
+      if (nested) return nested;
+    }
+    const tokens = shellTokens(text);
+    if (!tokens.length) return null;
+    const exe = baseName(tokens[0]).replace(/\.(?:exe|cmd|bat|ps1)$/i, '').toLowerCase();
+    const args = tokens.slice(1);
+    const positional = args.filter((arg) => !arg.startsWith('-') && !arg.startsWith('/'));
+    const has = (...flags) => args.some((arg) => flags.some((flag) => arg.toLowerCase() === flag));
+    const flagValue = (...names) => optionValue(args, names);
+    const detail = (value, limit = SHELL_DETAIL_LIMIT) => clip(shortenPaths(value), limit);
+
+    if (exe === 'node' || exe === 'nodejs') {
+      if (has('--check', '-c')) return { verb: 'node', detail: `check ${detail(positional[0] || '')}` };
+      if (has('-e', '--eval', '-p', '--print')) return { verb: 'node', detail: 'eval' };
+      if (has('-v', '--version')) return { verb: 'node', detail: 'version' };
+      if (positional[0]) return { verb: 'node', detail: detail(positional[0]) };
+      return { verb: 'node', detail: '' };
+    }
+
+    if (exe === 'npm' || exe === 'pnpm' || exe === 'yarn' || exe === 'bun') {
+      const sub = args[0] || '';
+      if (sub === 'run' && args[1]) return { verb: exe, detail: `run ${args[1]}` };
+      if (sub === 'test' || sub === 't') return { verb: exe, detail: 'test' };
+      if (sub === 'install' || sub === 'i' || sub === 'ci' || sub === 'add') {
+        return { verb: exe, detail: args[1] ? `install ${args[1]}` : 'install' };
+      }
+      if (sub) return { verb: exe, detail: clip([sub, args[1]].filter(Boolean).join(' '), 50) };
+      return { verb: exe, detail: '' };
+    }
+
+    if (exe === 'git') {
+      const verb = args[0] && !args[0].startsWith('-') ? args[0] : '';
+      const rest = args.slice(1).filter((arg) => !arg.startsWith('-'));
+      return { verb: 'git', detail: clip(shortenPaths([verb, ...rest.slice(0, 2)].filter(Boolean).join(' ')), 64) };
+    }
+
+    if (exe === 'py' || exe === 'python' || exe === 'python3' || exe === 'py.exe') {
+      let rest = args.slice();
+      if (rest[0] === '-3' || rest[0] === '-3.12' || rest[0] === '-3.13') rest = rest.slice(1);
+      if (rest.includes('-c')) return { verb: 'python', detail: 'eval' };
+      if (rest[0] === '-m' && rest[1]) return { verb: 'python', detail: rest[1] };
+      if (rest[0] && !rest[0].startsWith('-')) return { verb: 'python', detail: detail(rest[0]) };
+      return { verb: 'python', detail: 'version' };
+    }
+
+    if (exe === 'select-string') {
+      const path = flagValue('-path', '-literalpath') || positional[0] || '';
+      return { verb: 'search', detail: detail(path) };
+    }
+    if (exe === 'get-childitem' || exe === 'gci' || exe === 'ls' || exe === 'dir') {
+      const path = flagValue('-path', '-literalpath') || positional[0] || '.';
+      return { verb: 'list', detail: detail(path) };
+    }
+    if (exe === 'get-content' || exe === 'cat' || exe === 'type') {
+      const path = flagValue('-path', '-literalpath') || positional[0] || '';
+      return { verb: 'read', detail: detail(path) };
+    }
+    if (exe === 'set-content' || exe === 'add-content' || exe === 'out-file') {
+      const path = flagValue('-path', '-literalpath', '-filepath') || positional[0] || '';
+      return { verb: 'write', detail: detail(path) };
+    }
+    if (exe === 'copy-item' || exe === 'cp' || exe === 'robocopy') {
+      const source = flagValue('-path', '-literalpath') || positional[0] || '';
+      const target = flagValue('-destination') || positional[1] || '';
+      return { verb: 'copy', detail: clip(shortenPaths([source, target].filter(Boolean).join(' → ')), 64) };
+    }
+    if (exe === 'move-item' || exe === 'mv') {
+      const source = flagValue('-path', '-literalpath') || positional[0] || '';
+      const target = flagValue('-destination') || positional[1] || '';
+      return { verb: 'move', detail: clip(shortenPaths([source, target].filter(Boolean).join(' → ')), 64) };
+    }
+    if (exe === 'remove-item' || exe === 'rm' || exe === 'del' || exe === 'erase') {
+      const path = flagValue('-path', '-literalpath') || positional[0] || '';
+      return { verb: 'remove', detail: detail(path) };
+    }
+    if (exe === 'new-item' || exe === 'mkdir' || exe === 'md') {
+      const path = flagValue('-path') || positional[0] || '';
+      return { verb: 'create', detail: detail(path) };
+    }
+    if (exe === 'compress-archive') {
+      const target = flagValue('-destinationpath') || positional[0] || '';
+      return { verb: 'zip', detail: detail(target) };
+    }
+    if (exe === 'expand-archive') {
+      const target = flagValue('-destinationpath') || positional[1] || positional[0] || '';
+      return { verb: 'unzip', detail: detail(target) };
+    }
+    if (exe === 'invoke-webrequest' || exe === 'iwr' || exe === 'curl' || exe === 'wget') {
+      const url = flagValue('-uri', '-url') || positional[0] || '';
+      return { verb: 'fetch', detail: detail(url) };
+    }
+    if (exe === 'get-process' || exe === 'gps') {
+      const name = flagValue('-name') || positional[0] || '';
+      return { verb: 'processes', detail: detail(name) };
+    }
+    if (exe === 'get-nettcpconnection') {
+      return { verb: 'net', detail: clip(positional.join(' '), 50) };
+    }
+    if (exe === 'get-item' || exe === 'stat') {
+      const path = flagValue('-path', '-literalpath') || positional[0] || '';
+      return { verb: 'stat', detail: detail(path) };
+    }
+    if (exe === 'test-path') {
+      const path = flagValue('-path', '-literalpath') || positional[0] || '';
+      return { verb: 'exists', detail: detail(path) };
+    }
+    if (exe === 'wscript' || exe === 'cscript') {
+      return { verb: 'script', detail: detail(positional[0] || '') };
+    }
+    if (exe === 'taskkill') {
+      return { verb: 'kill', detail: clip(args.filter((arg) => !arg.startsWith('/')).join(' '), 50) };
+    }
+    if (exe === 'start-process') {
+      return { verb: 'start', detail: detail(positional[0] || '') };
+    }
+    if (exe === 'cmd' || exe === 'cmd.exe') {
+      return { verb: 'cmd', detail: clip(shortenPaths(args.join(' ').replace(/^\/c\s+/i, '')), 64) };
+    }
+    if (exe === 'powershell' || exe === 'pwsh') {
+      const file = flagValue('-file', '-f');
+      if (file) return { verb: 'powershell', detail: detail(file) };
+      const inner = flagValue('-command', '-c');
+      if (inner) {
+        const nested = describeCommand(inner);
+        return nested ? { verb: 'powershell', detail: clip(`${nested.verb} ${nested.detail}`, 64) } : { verb: 'powershell', detail: detail(inner) };
+      }
+      return { verb: 'powershell', detail: clip(shortenPaths(args.join(' ')), 64) };
+    }
+    if (exe === 'pip' || exe === 'pip3' || exe === 'uv' || exe === 'cargo' || exe === 'go' || exe === 'dotnet' || exe === 'gh' || exe === 'docker' || exe === 'sqlite3') {
+      return { verb: exe, detail: clip(shortenPaths(args.slice(0, 3).join(' ')), 60) };
+    }
+
+    return { verb: exe || 'shell', detail: clip(shortenPaths(args.join(' ')), 64) };
+  }
+
+  function summarizeShell(cleaned) {
+    if (cleaned.uncertain || !cleaned.commands.length) {
+      return { ...cleaned, verb: 'shell', detail: clip(shortenPaths(cleaned.raw), 64), extra: 0 };
+    }
+    const first = cleaned.commands[0];
+    const described = describeCommand(first);
+    return {
+      ...cleaned,
+      verb: described?.verb || 'shell',
+      detail: described?.detail || clip(shortenPaths(first), 64),
+      extra: Math.max(0, cleaned.commands.length - 1),
+    };
+  }
+
+  // --- Shared tool row lookup ----------------------------------------------
+
+  function toolRowInfo(row) {
+    const isOwnControl = (element) =>
+      Boolean(element.closest('.och-img-thumb, .och-img-large, .och-shell-panel'));
+    const titleCandidates = [...row.querySelectorAll('span, div, a, button, p')].filter((element) => {
+      if (isOwnControl(element)) return false;
+      const text = plainText(element.textContent);
+      return text === 'Shell' || text === 'Read File';
+    });
+    const titleElement =
+      titleCandidates.find((element) => element.children.length === 0) ||
+      titleCandidates[titleCandidates.length - 1];
+    if (!titleElement) return null;
+    const title = plainText(titleElement.textContent);
+    const spans = [...row.querySelectorAll('span')].filter(
+      (span) => !isOwnControl(span) && span.children.length === 0 && plainText(span.textContent).length > 0,
+    );
+    const titled = [...row.querySelectorAll('span[title]')].filter(
+      (span) =>
+        !isOwnControl(span) &&
+        span !== titleElement &&
+        plainText(span.textContent) !== title &&
+        span.closest(TOOL_ROW_SELECTOR) === row,
+    );
+    let descSpan =
+      titled[titled.length - 1] ||
+      spans.find((span) => span !== titleElement && !isOwnControl(span));
+    if (title === 'Read File') {
+      const imageTitle = [...row.querySelectorAll('[title]')].find(
+        (element) =>
+          !isOwnControl(element) &&
+          element !== titleElement &&
+          element.closest(TOOL_ROW_SELECTOR) === row &&
+          parseImagePath(element.getAttribute('title')),
+      );
+      if (imageTitle) {
+        descSpan = imageTitle;
+      } else {
+        const textCandidates = [...row.querySelectorAll('div, span')]
+          .filter((element) => !isOwnControl(element) && element !== titleElement)
+          .map((element) => ({
+            element,
+            text: plainText(element.textContent),
+            path: parseImagePath(element.textContent),
+          }))
+          .filter(
+            (candidate) =>
+              candidate.path && !candidate.text.includes('Read File') && candidate.text.length < 400,
+          )
+          .sort((left, right) => right.text.length - left.text.length);
+        if (textCandidates[0]) descSpan = textCandidates[0].element;
+      }
+    }
+    if (!descSpan) return null;
+    return { title, titleSpan: titleElement, descSpan, descCol: descSpan.parentElement };
+  }
+
+  function readReactPart(row) {
+    try {
+      let node = row;
+      while (node) {
+        for (const key of Object.getOwnPropertyNames(node)) {
+          if (!key.startsWith('__reactFiber$')) continue;
+          let fiber = node[key];
+          for (let depth = 0; fiber && depth < 24; depth += 1, fiber = fiber.return) {
+            const part = fiber.memoizedProps && fiber.memoizedProps.part;
+            if (part && part.state && part.state.input) return part;
+          }
+        }
+        node = node.parentElement;
+      }
+    } catch {
+      // React internals are an optimization; the visible preview is the fallback.
+    }
+    return null;
+  }
+
+  function selectionInside(element) {
+    const selection = window.getSelection?.();
+    return Boolean(
+      selection &&
+        !selection.isCollapsed &&
+        selection.rangeCount &&
+        element.contains(selection.getRangeAt(0).startContainer),
+    );
+  }
+
+  // --- Shell rows -----------------------------------------------------------
+
+  let shellSeq = 0;
+  const shellOpen = new Set();
+  const shellCache = new Map();
+  const shellPartCache = new WeakMap();
+
+  function shellFromRow(row) {
+    const info = toolRowInfo(row);
+    if (!info) return null;
+    const visible = (info.descSpan.getAttribute('title') || info.descSpan.textContent || '').trim();
+    let part = null;
+    const cached = shellPartCache.get(row);
+    if (cached && cached.visible === visible && Date.now() - cached.at < 10_000) {
+      part = cached.part;
+    } else {
+      part = readReactPart(row);
+      shellPartCache.set(row, { visible, part, at: Date.now() });
+    }
+    const shellPart = part && (part.tool === 'shell' || part.tool === 'bash') ? part : null;
+    if (info.title !== 'Shell' && !shellPart) return null;
+    const command = shellPart && typeof shellPart.state?.input?.command === 'string' ? shellPart.state.input.command : '';
+    const raw = command || visible;
+    if (!raw) return null;
+    const truncated = !command && visible.length >= 118;
+    const sig = shellPart?.id || `${raw.length}:${raw.slice(0, 40)}:${raw.slice(-20)}`;
+    if (shellCache.size > 200) shellCache.clear();
+    if (!shellCache.has(sig)) shellCache.set(sig, summarizeShell(cleanShell(raw, truncated)));
+    return { sig, info, shell: shellCache.get(sig) };
+  }
+
+  function renderShellSpan(span, shell) {
+    if (
+      span.getAttribute('data-och-shell-sig') === shell.sig &&
+      span.firstElementChild?.classList.contains('och-shell-verb')
+    ) {
+      return;
+    }
+    span.classList.add('och-shell-line');
+    span.setAttribute('data-och-shell-sig', shell.sig);
+    span.setAttribute('data-och-shell-toggle', '1');
+    span.setAttribute('tabindex', '0');
+    span.setAttribute('aria-expanded', shellOpen.has(shell.sig) ? 'true' : 'false');
+    span.replaceChildren();
+    const verb = document.createElement('b');
+    verb.className = 'och-shell-verb';
+    verb.textContent = shell.verb;
+    span.append(verb);
+    if (shell.detail) {
+      const separator = document.createElement('span');
+      separator.className = 'och-shell-sep';
+      separator.textContent = ' · ';
+      span.append(separator);
+      const detail = document.createElement('span');
+      detail.className = 'och-shell-detail';
+      detail.textContent = shell.detail;
+      span.append(detail);
+    }
+    if (shell.extra > 0) {
+      const more = document.createElement('span');
+      more.className = 'och-shell-more';
+      more.textContent = `+${shell.extra}`;
+      span.append(more);
+    }
+    const chevron = document.createElement('span');
+    chevron.className = 'och-shell-chev';
+    chevron.textContent = '›';
+    span.append(chevron);
+  }
+
+  function createShellPanel(shell) {
+    const panel = document.createElement('div');
+    panel.className = 'och-shell-panel';
+    panel.hidden = !shellOpen.has(shell.sig);
+    panel.setAttribute('data-och-shell-panel', shell.sig);
+    panel.setAttribute('data-och-shell-for', shell.sig);
+
+    const label = document.createElement('div');
+    label.className = 'och-shell-label';
+    label.textContent = 'Command';
+
+    const raw = document.createElement('pre');
+    raw.className = 'och-shell-raw';
+    raw.textContent = shell.truncated ? `${shell.raw} …` : shell.raw;
+
+    panel.append(label, raw);
+
+    if (shell.commands.length > 0 && (shell.commands.length > 1 || shell.commands[0] !== shell.raw || shell.setup > 0)) {
+      const list = document.createElement('ol');
+      list.className = 'och-shell-list';
+      for (const command of shell.commands) {
+        const item = document.createElement('li');
+        const code = document.createElement('code');
+        code.textContent = shortenPaths(command);
+        item.append(code);
+        list.append(item);
+      }
+      panel.append(list);
+    }
+
+    if (shell.note) {
+      const note = document.createElement('div');
+      note.className = 'och-shell-note';
+      note.textContent = shell.note;
+      panel.append(note);
+    }
+    if (shell.uncertain) {
+      const note = document.createElement('div');
+      note.className = 'och-shell-note';
+      note.textContent = 'Complex command: shown raw, not split.';
+      panel.append(note);
+    }
+    return panel;
+  }
+
+  function decorateShellRow(row, info) {
+    const derived = shellFromRow(row);
+    if (!derived) {
+      clearShellRow(row);
+      return;
+    }
+    const { sig, shell } = derived;
+    const span = info.descSpan;
+    renderShellSpan(span, shell);
+    row.setAttribute('data-och-shell-row', '1');
+
+    let panelId = row.getAttribute('data-och-shell-panelid');
+    let panel = panelId ? document.querySelector(`[data-och-shell-panel="${panelId}"]`) : null;
+    if (shellOpen.has(sig)) {
+      if (!panel) {
+        if (!panelId) {
+          panelId = `och-shell-${++shellSeq}`;
+          row.setAttribute('data-och-shell-panelid', panelId);
+        }
+        panel = createShellPanel(shell);
+        panel.setAttribute('data-och-shell-panel', panelId);
+        row.after(panel);
+      }
+      panel.hidden = false;
+      span.setAttribute('aria-expanded', 'true');
+    } else {
+      if (panel) panel.remove();
+      span.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function clearShellRow(row) {
+    if (!row.hasAttribute('data-och-shell-row') && !row.hasAttribute('data-och-shell-panelid')) return;
+    const panelId = row.getAttribute('data-och-shell-panelid');
+    if (panelId) {
+      const panel = document.querySelector(`[data-och-shell-panel="${panelId}"]`);
+      if (panel) panel.remove();
+    }
+    for (const span of row.querySelectorAll('[data-och-shell-sig]')) {
+      span.removeAttribute('data-och-shell-sig');
+      span.removeAttribute('data-och-shell-toggle');
+      span.removeAttribute('tabindex');
+      span.removeAttribute('aria-expanded');
+      span.classList.remove('och-shell-line');
+    }
+    row.removeAttribute('data-och-shell-row');
+    row.removeAttribute('data-och-shell-panelid');
+  }
+
+  // --- Image thumbnails -----------------------------------------------------
+
+  let imageSeq = 0;
+  let imageObserver = null;
+  const imageCache = new Map();
+  const imageQueue = [];
+  let imageActive = 0;
+
+  const isImagePath = (value) => typeof value === 'string' && IMAGE_EXT_RE.test(value.trim());
+  const isAbsolutePath = (value) => /^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(value);
+
+  function parseImagePath(value) {
+    if (typeof value !== 'string') return null;
+    let text = value.replace(/[\u200b-\u200f\u2060\ufeff]/g, '').trim();
+    if (!text) return null;
+    text = text.replace(/^[`"'\u201c\u201d]+/, '').replace(/[`"'\u201c\u201d]+$/, '');
+    const direct = text.replace(/[\s,;]+$/, '');
+    if (isImagePath(direct)) return direct;
+    const match = text.match(IMAGE_PATH_RE);
+    if (!match) return null;
+    let path = match[1].trim().replace(/^file:\/\/\/?/i, '');
+    path = path.replace(/^[\u2026\u00b7\u2022\s]+/, '').replace(/[\s,;]+$/, '');
+    return isImagePath(path) ? path : null;
+  }
+
+  function absoluteImagePath(path) {
+    if (isAbsolutePath(path)) return path;
+    const base = currentProjectDirectory();
+    if (!base) return '';
+    const separator = base.includes('\\') ? '\\' : '/';
+    const relative = path.replace(/^\.?[\\/]+/, '').replace(/[\\/]+/g, separator);
+    return `${base.replace(/[\\/]+$/, '')}${separator}${relative}`;
+  }
+
+  function imageRawUrl(path) {
+    const params = new URLSearchParams();
+    params.set('path', path);
+    params.set('allowOutsideWorkspace', 'true');
+    const base =
+      typeof window.__OPENCHAMBER_API_BASE_URL__ === 'string'
+        ? window.__OPENCHAMBER_API_BASE_URL__.trim().replace(/\/+$/, '')
+        : '';
+    const prefix = base ? base.replace(/\/api$/i, '') : '';
+    return `${prefix}/api/fs/raw?${params.toString()}`;
+  }
+
+  async function fetchImageBlob(path) {
+    const headers = {};
+    const token = window.__OPENCHAMBER_CLIENT_TOKEN__;
+    if (typeof token === 'string' && token.trim()) headers.Authorization = `Bearer ${token.trim()}`;
+    const response = await fetch(imageRawUrl(path), {
+      headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error(`image request failed: ${response.status}`);
+    const type = response.headers.get('content-type') || '';
+    if (type && !type.startsWith('image/')) throw new Error(`not an image: ${type}`);
+    const length = Number(response.headers.get('content-length') || 0);
+    if (length > IMAGE_MAX_BYTES) throw new Error('image too large');
+    const blob = await response.blob();
+    if (blob.size > IMAGE_MAX_BYTES) throw new Error('image too large');
+    return blob;
+  }
+
+  async function buildThumbUrl(path) {
+    const blob = await fetchImageBlob(path);
+    let bitmap = null;
+    try {
+      bitmap = await createImageBitmap(blob);
+    } catch {
+      // Some Chromium builds refuse tiny or unusual images here; the full blob
+      // still renders through an <img>, so fall back to it instead of hiding.
+      return URL.createObjectURL(blob);
+    }
+    const scale = Math.min(1, 320 / bitmap.width, 200 / bitmap.height);
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, width, height);
+    if (typeof bitmap.close === 'function') bitmap.close();
+    const thumb = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+    if (!thumb) return URL.createObjectURL(blob);
+    return URL.createObjectURL(thumb);
+  }
+
+  function applyImageUrl(img, url) {
+    if (!img.isConnected || img.getAttribute('data-och-image-url') === url) return;
+    img.setAttribute('data-och-image-url', url);
+    img.src = url;
+  }
+
+  function markThumbFailed(img, error) {
+    const thumb = img.closest('.och-img-thumb');
+    if (!thumb) return;
+    thumb.setAttribute('data-och-img-failed', '1');
+    if (error) thumb.setAttribute('data-och-img-error', String(error.message || error));
+  }
+
+  function pumpImageQueue() {
+    while (imageActive < IMAGE_FETCH_LIMIT && imageQueue.length) {
+      const task = imageQueue.shift();
+      imageActive += 1;
+      Promise.resolve()
+        .then(task)
+        .catch(() => {})
+        .finally(() => {
+          imageActive -= 1;
+          pumpImageQueue();
+        });
+    }
+  }
+
+  function trimImageCache() {
+    if (imageCache.size <= IMAGE_CACHE_LIMIT) return;
+    const inUse = new Set(
+      [...document.querySelectorAll('img[data-och-image-url]')].map((img) => img.getAttribute('data-och-image-url')),
+    );
+    for (const [key, entry] of imageCache) {
+      if (imageCache.size <= IMAGE_CACHE_LIMIT) break;
+      if (entry.state === 'loading' || (entry.url && inUse.has(entry.url))) continue;
+      imageCache.delete(key);
+      if (entry.url) URL.revokeObjectURL(entry.url);
+    }
+  }
+
+  function requestThumb(path, img) {
+    let entry = imageCache.get(path);
+    if (!entry) {
+      entry = { state: 'loading', url: '', waiters: new Set() };
+      imageCache.set(path, entry);
+      imageQueue.push(async () => {
+        try {
+          const url = await buildThumbUrl(path);
+          entry.state = 'ready';
+          entry.url = url;
+          for (const waiter of entry.waiters) applyImageUrl(waiter, url);
+          entry.waiters.clear();
+          trimImageCache();
+        } catch (error) {
+          entry.state = 'error';
+          for (const waiter of entry.waiters) markThumbFailed(waiter, error);
+          entry.waiters.clear();
+        }
+      });
+      pumpImageQueue();
+    }
+    if (entry.state === 'ready') applyImageUrl(img, entry.url);
+    else if (entry.state === 'loading') entry.waiters.add(img);
+    else markThumbFailed(img);
+  }
+
+  function ensureImageObserver() {
+    if (imageObserver || typeof IntersectionObserver !== 'function') return;
+    imageObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const thumb = entry.target;
+          imageObserver.unobserve(thumb);
+          const img = thumb.querySelector('img');
+          const path = thumb.getAttribute('data-och-image-abs');
+          if (img && path) requestThumb(path, img);
+        }
+      },
+      { rootMargin: '300px 0px' },
+    );
+  }
+
+  async function requestLarge(panel, img, path) {
+    if (panel.getAttribute('data-och-large-path') === path && img.getAttribute('src')) return;
+    panel.setAttribute('data-och-large-path', path);
+    try {
+      const blob = await fetchImageBlob(path);
+      if (!panel.isConnected || panel.hidden) return;
+      const url = URL.createObjectURL(blob);
+      img.src = url;
+      panel.setAttribute('data-och-large-url', url);
+    } catch {
+      img.removeAttribute('src');
+    }
+  }
+
+  function releaseLarge(panel) {
+    const url = panel.getAttribute('data-och-large-url');
+    if (url) {
+      URL.revokeObjectURL(url);
+      panel.removeAttribute('data-och-large-url');
+    }
+    panel.removeAttribute('data-och-large-path');
+    const img = panel.querySelector('img');
+    if (img) img.removeAttribute('src');
+  }
+
+  function createImageThumb(path) {
+    const thumb = document.createElement('span');
+    thumb.className = 'och-img-thumb';
+    thumb.setAttribute('data-och-image-toggle', '1');
+    thumb.setAttribute('data-och-image-abs', path);
+    thumb.setAttribute('tabindex', '0');
+    thumb.setAttribute('aria-label', 'Preview image');
+    thumb.setAttribute('aria-expanded', 'false');
+    thumb.title = 'Preview image';
+    const img = document.createElement('img');
+    img.alt = '';
+    img.decoding = 'async';
+    img.loading = 'lazy';
+    img.draggable = false;
+    thumb.append(img);
+    return thumb;
+  }
+
+  function createImagePanel(id, path) {
+    const panel = document.createElement('div');
+    panel.className = 'och-img-large';
+    panel.setAttribute('data-och-image-panel', id);
+    panel.hidden = true;
+    panel.title = path;
+    const close = document.createElement('span');
+    close.className = 'och-img-large-close';
+    close.setAttribute('data-och-image-close', '1');
+    close.setAttribute('tabindex', '0');
+    close.setAttribute('aria-label', 'Close image preview');
+    close.textContent = '\u00d7';
+    const img = document.createElement('img');
+    img.alt = '';
+    img.decoding = 'async';
+    img.draggable = false;
+    img.setAttribute('data-och-image-large', '1');
+    panel.append(close, img);
+    return panel;
+  }
+
+  function findImageRow(id) {
+    if (!id) return null;
+    for (const row of document.querySelectorAll('[data-och-image-id]')) {
+      if (row.getAttribute('data-och-image-id') === id) return row;
+    }
+    return null;
+  }
+
+  function setImageOpen(row, open) {
+    if (!row) return;
+    const id = row.getAttribute('data-och-image-id');
+    if (!id) return;
+    const panel = document.querySelector(`[data-och-image-panel="${id}"]`);
+    if (open) row.setAttribute('data-och-image-open', '1');
+    else row.removeAttribute('data-och-image-open');
+    if (panel) panel.hidden = !open;
+    const thumb = row.querySelector('.och-img-thumb');
+    if (thumb) {
+      thumb.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) {
+        const img = thumb.querySelector('img');
+        const path = thumb.getAttribute('data-och-image-abs');
+        if (img && path) requestThumb(path, img);
+      }
+    }
+    if (panel) {
+      const large = panel.querySelector('img');
+      const path = row.getAttribute('data-och-image-abs');
+      if (open && large && path) requestLarge(panel, large, path);
+      if (!open) releaseLarge(panel);
+    }
+  }
+
+  function clearImageRow(row) {
+    if (!row.hasAttribute('data-och-image-id')) return;
+    const id = row.getAttribute('data-och-image-id');
+    const thumb = row.querySelector('.och-img-thumb');
+    if (thumb) {
+      if (imageObserver) imageObserver.unobserve(thumb);
+      thumb.remove();
+    }
+    if (id) {
+      const panel = document.querySelector(`[data-och-image-panel="${id}"]`);
+      if (panel) {
+        releaseLarge(panel);
+        panel.remove();
+      }
+    }
+    row.removeAttribute('data-och-image-id');
+    row.removeAttribute('data-och-image-path');
+    row.removeAttribute('data-och-image-abs');
+    row.removeAttribute('data-och-image-open');
+  }
+
+  function decorateImageRow(row, info) {
+    const part = readReactPart(row);
+    const inputPath =
+      part && part.tool === 'read' && typeof part.state?.input?.path === 'string'
+        ? part.state.input.path.trim()
+        : '';
+    const directPath = parseImagePath(inputPath);
+    const path =
+      directPath ||
+      parseImagePath(info.descSpan.getAttribute('title')) ||
+      parseImagePath(info.descSpan.textContent);
+    if (!path) {
+      clearImageRow(row);
+      return;
+    }
+    const absolute = directPath && isAbsolutePath(directPath) ? directPath : absoluteImagePath(path);
+    if (!absolute) {
+      clearImageRow(row);
+      return;
+    }
+    let id = row.getAttribute('data-och-image-id');
+    if (!id) {
+      id = `och-image-${++imageSeq}`;
+      row.setAttribute('data-och-image-id', id);
+    }
+    let thumb = [...info.descCol.querySelectorAll('.och-img-thumb')].find(
+      (node) => node.closest(TOOL_ROW_SELECTOR) === row,
+    );
+    let panel = document.querySelector(`[data-och-image-panel="${id}"]`);
+    if (row.getAttribute('data-och-image-path') !== path) {
+      if (thumb) thumb.remove();
+      if (panel) {
+        releaseLarge(panel);
+        panel.remove();
+      }
+      thumb = null;
+      panel = null;
+      row.removeAttribute('data-och-image-open');
+      row.setAttribute('data-och-image-path', path);
+      row.setAttribute('data-och-image-abs', absolute);
+    }
+    const host =
+      info.descSpan.tagName === 'SPAN'
+        ? info.descSpan.parentElement || info.descSpan
+        : info.descSpan;
+    if (thumb && thumb.parentElement !== host) {
+      thumb.remove();
+      thumb = null;
+    }
+    if (!thumb) {
+      thumb = createImageThumb(absolute);
+      host.append(thumb);
+      ensureImageObserver();
+      if (imageObserver) imageObserver.observe(thumb);
+    } else if (thumb.getAttribute('data-och-image-abs') !== absolute) {
+      thumb.setAttribute('data-och-image-abs', absolute);
+      thumb.removeAttribute('data-och-img-failed');
+      const img = thumb.querySelector('img');
+      if (img) {
+        img.removeAttribute('src');
+        img.removeAttribute('data-och-image-url');
+      }
+      if (imageObserver) imageObserver.observe(thumb);
+    }
+    if (!panel) panel = createImagePanel(id, path);
+    if (panel.parentElement !== row.parentElement) row.after(panel);
+    const open = row.getAttribute('data-och-image-open') === '1';
+    panel.hidden = !open;
+    thumb.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      const large = panel.querySelector('img');
+      if (large) requestLarge(panel, large, absolute);
+    }
+  }
+
+  // --- Tool scan and interactions ------------------------------------------
+
+  let lastToolScan = 0;
+  let toolScanTimer = 0;
+
+  function decorateToolRows(force) {
+    const now = Date.now();
+    const wait = 400 - (now - lastToolScan);
+    if (!force && wait > 0) {
+      if (!toolScanTimer) {
+        toolScanTimer = window.setTimeout(() => {
+          toolScanTimer = 0;
+          lastToolScan = 0;
+          schedule();
+        }, wait + 20);
+      }
+      return;
+    }
+    lastToolScan = now;
+    const rows = document.querySelectorAll(TOOL_ROW_SELECTOR);
+    let index = 0;
+    for (const row of rows) {
+      index += 1;
+      if (index > 800) break;
+      try {
+        const info = toolRowInfo(row);
+        if (!info) {
+          clearShellRow(row);
+          clearImageRow(row);
+          continue;
+        }
+        if (info.title === 'Shell') decorateShellRow(row, info);
+        else clearShellRow(row);
+        if (info.title === 'Read File') decorateImageRow(row, info);
+        else clearImageRow(row);
+      } catch (error) {
+        window.__ochChatTurns.toolError = error instanceof Error ? error.message : String(error);
+      }
+    }
+    for (const panel of [...document.querySelectorAll('[data-och-shell-panel]')]) {
+      const id = panel.getAttribute('data-och-shell-panel');
+      const row = [...document.querySelectorAll('[data-och-shell-panelid]')].find(
+        (candidate) => candidate.getAttribute('data-och-shell-panelid') === id,
+      );
+      if (!row || !row.isConnected || !row.hasAttribute('data-och-shell-row')) panel.remove();
+    }
+    for (const panel of [...document.querySelectorAll('[data-och-image-panel]')]) {
+      const row = findImageRow(panel.getAttribute('data-och-image-panel'));
+      if (!row || !row.isConnected) {
+        releaseLarge(panel);
+        panel.remove();
+      }
+    }
+  }
+
+  function onToolClick(event) {
+    if (!(event.target instanceof Element)) return;
+
+    const toggle = event.target.closest('[data-och-shell-toggle]');
+    if (toggle) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (selectionInside(toggle)) return;
+      const row = toggle.closest(TOOL_ROW_SELECTOR);
+      const sig = toggle.getAttribute('data-och-shell-sig');
+      if (!row || !sig) return;
+      let panelId = row.getAttribute('data-och-shell-panelid');
+      let panel = panelId ? document.querySelector(`[data-och-shell-panel="${panelId}"]`) : null;
+      const open = !shellOpen.has(sig);
+      if (open) shellOpen.add(sig);
+      else shellOpen.delete(sig);
+      if (open && !panel) {
+        const derived = shellFromRow(row);
+        if (derived) {
+          if (!panelId) {
+            panelId = `och-shell-${++shellSeq}`;
+            row.setAttribute('data-och-shell-panelid', panelId);
+          }
+          panel = createShellPanel(derived.shell);
+          panel.setAttribute('data-och-shell-panel', panelId);
+          row.after(panel);
+        }
+      }
+      if (panel) panel.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+      return;
+    }
+
+    const shellPanel = event.target.closest('[data-och-shell-panel]');
+    if (shellPanel) {
+      event.stopPropagation();
+      return;
+    }
+
+    const imageToggle = event.target.closest('[data-och-image-toggle]');
+    if (imageToggle) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (selectionInside(imageToggle)) return;
+      const row = imageToggle.closest(TOOL_ROW_SELECTOR);
+      if (row) setImageOpen(row, row.getAttribute('data-och-image-open') !== '1');
+      return;
+    }
+
+    const close = event.target.closest('[data-och-image-close]');
+    if (close) {
+      event.preventDefault();
+      event.stopPropagation();
+      const panel = close.closest('[data-och-image-panel]');
+      if (panel) setImageOpen(findImageRow(panel.getAttribute('data-och-image-panel')), false);
+      return;
+    }
+
+    const large = event.target.closest('[data-och-image-large]');
+    if (large) {
+      event.preventDefault();
+      event.stopPropagation();
+      const panel = large.closest('[data-och-image-panel]');
+      if (panel) setImageOpen(findImageRow(panel.getAttribute('data-och-image-panel')), false);
+    }
+  }
+
+  function onToolPointerDown(event) {
+    if (!(event.target instanceof Element)) return;
+    if (
+      event.target.closest(
+        '[data-och-shell-toggle], [data-och-shell-panel], [data-och-image-toggle], [data-och-image-close], [data-och-image-large]',
+      )
+    ) {
+      event.stopPropagation();
+    }
+  }
+
+  function onToolKeyDown(event) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (!(event.target instanceof Element)) return;
+
+    const shellToggle = event.target.closest('[data-och-shell-toggle]');
+    if (shellToggle) {
+      event.preventDefault();
+      event.stopPropagation();
+      shellToggle.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      return;
+    }
+
+    const imageToggle = event.target.closest('[data-och-image-toggle]');
+    if (imageToggle) {
+      event.preventDefault();
+      event.stopPropagation();
+      const row = imageToggle.closest(TOOL_ROW_SELECTOR);
+      if (row) setImageOpen(row, row.getAttribute('data-och-image-open') !== '1');
+      return;
+    }
+
+    const close = event.target.closest('[data-och-image-close]');
+    if (close) {
+      event.preventDefault();
+      event.stopPropagation();
+      const panel = close.closest('[data-och-image-panel]');
+      if (panel) setImageOpen(findImageRow(panel.getAttribute('data-och-image-panel')), false);
+    }
+  }
+
+
   function ensureAll() {
     const rows = document.querySelectorAll(ROW_SELECTOR);
     let applied = 0;
@@ -802,12 +2083,18 @@
       alignWrap(row, wrap);
       applied += 1;
     }
+    try {
+      decorateToolRows(false);
+    } catch (error) {
+      window.__ochChatTurns.toolError = error instanceof Error ? error.message : String(error);
+    }
     window.__ochChatTurns = {
       mounted: true,
       turns: Object.keys(turns).length,
       applied,
       at: Date.now(),
       error: window.__ochChatTurns?.error ?? null,
+      toolError: window.__ochChatTurns?.toolError ?? null,
     };
   }
 
@@ -850,14 +2137,21 @@
   }
 
   function start() {
+    document.addEventListener('click', onToolClick, true);
+    document.addEventListener('pointerdown', onToolPointerDown, true);
+    document.addEventListener('keydown', onToolKeyDown, true);
+    ensureImageObserver();
     load(true);
     setInterval(() => load(false), REFRESH_MS);
     observer = new MutationObserver(schedule);
     observer.observe(document.body, { childList: true, subtree: true });
     window.addEventListener('resize', schedule);
+    window.addEventListener('scroll', schedule, true);
     schedule();
   }
 
   if (document.body) start();
   else document.addEventListener('DOMContentLoaded', start, { once: true });
 })();
+
+
