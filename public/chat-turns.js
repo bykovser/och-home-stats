@@ -299,6 +299,19 @@
       color: var(--muted-foreground);
       font-size: 11px;
     }
+    .och-shell-hidden-list {
+      margin: 4px 0 0;
+      padding-inline-start: 16px;
+      color: var(--muted-foreground);
+      font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+      font-size: 10.5px;
+      line-height: 1.5;
+    }
+    .och-shell-hidden-list li {
+      margin: 1px 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
     .och-img-thumb {
       display: inline-flex;
       align-items: center;
@@ -1027,8 +1040,20 @@
 
   function cleanShell(text, truncated) {
     const split = splitShell(text);
-    if (split.uncertain) return { raw: text, commands: [], setup: 0, utf8: 0, uncertain: true, truncated, vars: new Map() };
+    if (split.uncertain) {
+      return {
+        raw: text,
+        commands: [],
+        hidden: [],
+        setup: 0,
+        utf8: 0,
+        uncertain: true,
+        truncated,
+        vars: new Map(),
+      };
+    }
     const commands = [];
+    const hidden = [];
     const vars = new Map();
     let setup = 0;
     let utf8 = 0;
@@ -1053,20 +1078,21 @@
       if (isSetupSegment(command)) {
         setup += 1;
         if (isEncodingSetup(command)) utf8 += 1;
+        hidden.push(command);
         continue;
       }
       commands.push(command);
     }
     if (!commands.length) {
-      return { raw: text, commands: [], setup: 0, utf8: 0, uncertain: true, truncated, vars };
+      return { raw: text, commands: [], hidden, setup: 0, utf8: 0, uncertain: true, truncated, vars };
     }
     const note =
       setup === 0
         ? ''
         : utf8 === setup
-          ? 'UTF-8 setup hidden'
-          : `${setup} setup ${setup === 1 ? 'step' : 'steps'} hidden`;
-    return { raw: text, commands, setup, utf8, note, uncertain: false, truncated, vars };
+          ? 'UTF-8 setup hidden:'
+          : `${setup} setup ${setup === 1 ? 'step' : 'steps'} hidden:`;
+    return { raw: text, commands, hidden, setup, utf8, note, uncertain: false, truncated, vars };
   }
 
   function resolveVars(value, vars) {
@@ -1517,6 +1543,16 @@
       const note = document.createElement('div');
       note.className = 'och-shell-note';
       note.textContent = shell.note;
+      if (shell.hidden?.length) {
+        const hiddenList = document.createElement('ul');
+        hiddenList.className = 'och-shell-hidden-list';
+        for (const command of shell.hidden) {
+          const item = document.createElement('li');
+          item.textContent = clip(command, 140);
+          hiddenList.append(item);
+        }
+        note.append(hiddenList);
+      }
       panel.append(note);
     }
     if (shell.uncertain) {
