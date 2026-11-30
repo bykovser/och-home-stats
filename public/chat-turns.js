@@ -226,7 +226,15 @@
       white-space: nowrap;
       text-overflow: ellipsis;
     }
-    .och-shell-line:hover .och-shell-chev { color: var(--foreground); }
+    .och-shell-line::before {
+      content: '›';
+      display: inline-block;
+      margin-inline-end: 4px;
+      color: var(--muted-foreground);
+      transition: transform .15s ease;
+    }
+    .och-shell-line:hover::before { color: var(--foreground); }
+    .och-shell-line[aria-expanded="true"]::before { transform: rotate(90deg); }
     .och-shell-line .och-shell-verb {
       color: var(--tools-title, var(--foreground));
       font-weight: 600;
@@ -244,13 +252,6 @@
       line-height: 1.45;
       vertical-align: 1px;
     }
-    .och-shell-chev {
-      display: inline-block;
-      margin-inline-start: 5px;
-      color: var(--muted-foreground);
-      transition: transform .15s ease;
-    }
-    .och-shell-line[aria-expanded="true"] .och-shell-chev { transform: rotate(90deg); }
     .och-shell-panel {
       margin: 2px 0 8px 20px;
       padding: 2px 0 2px 12px;
@@ -1399,10 +1400,10 @@
     const wrapper = row.parentElement;
     if (!wrapper) return false;
     for (const child of wrapper.children) {
-      if (child === row || child.matches(TOOL_ROW_SELECTOR)) continue;
+      if (child === row) continue;
       if (child.hasAttribute('data-och-shell-panel') || child.hasAttribute('data-och-image-panel')) continue;
-      if (child.getAttribute('aria-hidden') === 'true') continue;
-      if (child.getBoundingClientRect().height > 1) return true;
+      if (!child.hasAttribute('aria-hidden')) continue;
+      return child.getAttribute('aria-hidden') === 'false';
     }
     return false;
   }
@@ -1413,6 +1414,15 @@
   const shellOpen = new Set();
   const shellCache = new Map();
   const shellPartCache = new WeakMap();
+
+  function shellRowKey(row) {
+    let key = row.getAttribute('data-och-shell-key');
+    if (!key) {
+      key = `och-shell-row-${++shellSeq}`;
+      row.setAttribute('data-och-shell-key', key);
+    }
+    return key;
+  }
 
   function shellFromRow(row) {
     const info = toolRowInfo(row);
@@ -1434,23 +1444,22 @@
     const truncated = !command && visible.length >= 118;
     const sig = shellPart?.id || `${raw.length}:${raw.slice(0, 40)}:${raw.slice(-20)}`;
     if (shellCache.size > 200) shellCache.clear();
-    if (!shellCache.has(sig)) shellCache.set(sig, summarizeShell(cleanShell(raw, truncated)));
+    if (!shellCache.has(sig)) {
+      const shell = summarizeShell(cleanShell(raw, truncated));
+      shell.sig = sig;
+      shellCache.set(sig, shell);
+    }
     return { sig, info, shell: shellCache.get(sig) };
   }
 
-  function renderShellSpan(span, shell) {
-    if (
-      span.getAttribute('data-och-shell-sig') === shell.sig &&
-      span.firstElementChild?.classList.contains('och-shell-verb')
-    ) {
-      return;
-    }
+  function renderShellSpan(span, shell, open, sig) {
     span.classList.add('och-shell-line');
-    span.setAttribute('data-och-shell-sig', shell.sig);
+    span.setAttribute('data-och-shell-sig', sig);
     span.setAttribute('data-och-shell-toggle', '1');
     span.setAttribute('data-och-shell-desc', '1');
     span.setAttribute('tabindex', '0');
-    span.setAttribute('aria-expanded', shellOpen.has(shell.sig) ? 'true' : 'false');
+    span.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (span.firstElementChild?.classList.contains('och-shell-verb')) return;
     span.replaceChildren();
     const verb = document.createElement('b');
     verb.className = 'och-shell-verb';
@@ -1472,16 +1481,12 @@
       more.textContent = `+${shell.extra}`;
       span.append(more);
     }
-    const chevron = document.createElement('span');
-    chevron.className = 'och-shell-chev';
-    chevron.textContent = '›';
-    span.append(chevron);
   }
 
   function createShellPanel(shell) {
     const panel = document.createElement('div');
     panel.className = 'och-shell-panel';
-    panel.hidden = !shellOpen.has(shell.sig);
+    panel.hidden = true;
     panel.setAttribute('data-och-shell-panel', shell.sig);
     panel.setAttribute('data-och-shell-for', shell.sig);
 
@@ -1530,13 +1535,15 @@
       return;
     }
     const { sig, shell } = derived;
+    const rowKey = shellRowKey(row);
+    const open = shellOpen.has(rowKey);
     const span = info.descSpan;
-    renderShellSpan(span, shell);
+    renderShellSpan(span, shell, open, sig);
     row.setAttribute('data-och-shell-row', '1');
 
     let panelId = row.getAttribute('data-och-shell-panelid');
     let panel = panelId ? document.querySelector(`[data-och-shell-panel="${panelId}"]`) : null;
-    if (shellOpen.has(sig)) {
+    if (open) {
       if (!panel) {
         if (!panelId) {
           panelId = `och-shell-${++shellSeq}`;
@@ -1549,7 +1556,9 @@
       panel.hidden = false;
       span.setAttribute('aria-expanded', 'true');
     } else {
-      if (panel) panel.remove();
+      if (panel) {
+        panel.remove();
+      }
       span.setAttribute('aria-expanded', 'false');
     }
   }
@@ -1557,6 +1566,8 @@
   function clearShellRow(row) {
     if (!row.hasAttribute('data-och-shell-row') && !row.hasAttribute('data-och-shell-panelid')) return;
     const panelId = row.getAttribute('data-och-shell-panelid');
+    const rowKey = row.getAttribute('data-och-shell-key');
+    if (rowKey) shellOpen.delete(rowKey);
     if (panelId) {
       const panel = document.querySelector(`[data-och-shell-panel="${panelId}"]`);
       if (panel) panel.remove();
@@ -1571,6 +1582,7 @@
     }
     row.removeAttribute('data-och-shell-row');
     row.removeAttribute('data-och-shell-panelid');
+    row.removeAttribute('data-och-shell-key');
   }
 
   // --- Image thumbnails -----------------------------------------------------
@@ -1988,7 +2000,9 @@
       const row = [...document.querySelectorAll('[data-och-shell-panelid]')].find(
         (candidate) => candidate.getAttribute('data-och-shell-panelid') === id,
       );
-      if (!row || !row.isConnected || !row.hasAttribute('data-och-shell-row')) panel.remove();
+      if (!row || !row.isConnected || !row.hasAttribute('data-och-shell-row')) {
+        panel.remove();
+      }
     }
     for (const panel of [...document.querySelectorAll('[data-och-image-panel]')]) {
       const row = findImageRow(panel.getAttribute('data-och-image-panel'));
@@ -2002,15 +2016,22 @@
   function onToolClick(event) {
     if (!(event.target instanceof Element)) return;
 
-    const toggle = event.target.closest('[data-och-shell-toggle]');
+    const toggle = event.target.closest('[data-och-shell-toggle], .och-shell-line');
     if (toggle) {
       if (selectionInside(toggle)) return;
       const row = toggle.closest(TOOL_ROW_SELECTOR);
-      const sig = toggle.getAttribute('data-och-shell-sig');
-      if (!row || !sig) return;
+      if (!row) return;
+      let sig = toggle.getAttribute('data-och-shell-sig');
+      if (!sig) {
+        const derived = shellFromRow(row);
+        sig = derived?.sig || '';
+        if (sig) toggle.setAttribute('data-och-shell-sig', sig);
+      }
+      if (!sig) return;
+      const rowKey = shellRowKey(row);
       if (nativeToolExpanded(row)) {
         // The app's own tool content is open: let the row toggle close it.
-        shellOpen.delete(sig);
+        shellOpen.delete(rowKey);
         const openPanelId = row.getAttribute('data-och-shell-panelid');
         const openPanel = openPanelId
           ? document.querySelector(`[data-och-shell-panel="${openPanelId}"]`)
@@ -2023,9 +2044,9 @@
       event.stopPropagation();
       let panelId = row.getAttribute('data-och-shell-panelid');
       let panel = panelId ? document.querySelector(`[data-och-shell-panel="${panelId}"]`) : null;
-      const open = !shellOpen.has(sig);
-      if (open) shellOpen.add(sig);
-      else shellOpen.delete(sig);
+      const open = !shellOpen.has(rowKey);
+      if (open) shellOpen.add(rowKey);
+      else shellOpen.delete(rowKey);
       if (open && !panel) {
         const derived = shellFromRow(row);
         if (derived) {
