@@ -286,9 +286,9 @@
     .heat { display: flex; flex-direction: column; gap: 4px; }
     .months { display: grid; grid-template-columns: repeat(26, minmax(0, 1fr)); gap: 2px; font-size: 8px; color: var(--muted-foreground, #9a988f); margin-left: 13px; height: 11px; }
     .months span { overflow: visible; white-space: nowrap; }
-    .gridrow { display: flex; gap: 2px; align-items: flex-start; }
-    .daylabels { display: flex; flex-direction: column; gap: 2px; width: 11px; flex: 0 0 11px; }
-    .daylabels span { height: 7px; line-height: 7px; font-size: 7px; color: var(--muted-foreground, #9a988f); }
+    .gridrow { display: flex; gap: 2px; align-items: stretch; }
+    .daylabels { display: grid; grid-template-rows: repeat(7, minmax(0, 1fr)); gap: 2px; width: 11px; flex: 0 0 11px; }
+    .daylabels span { display: flex; align-items: center; justify-content: flex-end; font-size: 7px; line-height: 1; color: var(--muted-foreground, #9a988f); }
     .grid { flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-template-columns: repeat(26, minmax(0, 1fr)); grid-template-rows: repeat(7, auto); gap: 2px; }
     .cell { width: 100%; aspect-ratio: 1; border-radius: 2px; background: color-mix(in srgb, var(--border, var(--edge, #3a3a34)) 55%, transparent); }
     .cell[data-l="1"] { background: color-mix(in srgb, var(--chart-1, #7fb7d9) 22%, transparent); }
