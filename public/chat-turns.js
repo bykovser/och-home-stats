@@ -179,24 +179,33 @@
     .och-turn-settings-panel .och-set-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 3px 10px;
+      grid-auto-rows: 22px;
+      gap: 2px 10px;
+      align-items: center;
     }
     .och-turn-settings-panel .och-set-check {
       display: flex;
       align-items: center;
       gap: 6px;
+      min-height: 22px;
       min-width: 0;
       cursor: pointer;
     }
-    .och-turn-settings-panel .och-set-check input { accent-color: var(--primary, #7fb7d9); }
+    .och-turn-settings-panel .och-set-check input {
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      flex: 0 0 14px;
+      accent-color: var(--primary, #7fb7d9);
+    }
     .och-turn-settings-panel .och-set-range {
       display: grid;
-      grid-template-columns: 54px 1fr 28px;
+      grid-template-columns: 58px minmax(0, 1fr) 30px;
       align-items: center;
       gap: 6px;
       margin: 4px 0;
     }
-    .och-turn-settings-panel .och-set-range input { width: 100%; accent-color: var(--primary, #7fb7d9); }
+    .och-turn-settings-panel .och-set-range input { width: 100%; margin: 0; accent-color: var(--primary, #7fb7d9); }
     .och-turn-settings-panel .och-set-range output { text-align: right; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
     .och-turn-settings-panel .och-set-reset {
       margin-top: 10px;
