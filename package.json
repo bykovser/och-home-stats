@@ -1,0 +1,16 @@
+{
+  "name": "och-home-stats",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cost, activity, timing widget and per-turn stats line for OpenChamber (shell patch)",
+  "keywords": ["openchamber", "stats", "widget", "windows", "local-first"],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "collect": "node collect.mjs"
+  }
+}
