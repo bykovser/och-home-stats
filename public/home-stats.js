@@ -238,10 +238,18 @@
     .settings-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 700; }
     .settings-title button { width: 20px; height: 20px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground, #9a988f); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; }
     .settings-title button:hover { background: color-mix(in srgb, var(--foreground, #e9e7de) 8%, transparent); color: var(--foreground, #e9e7de); }
-    .set-opt { display: flex; align-items: center; gap: 7px; padding: 3px 0; font-size: 12px; color: var(--foreground, #e9e7de); cursor: pointer; }
-    .set-opt input { accent-color: var(--chart-1, #7fb7d9); }
+    .set-opt { display: flex; align-items: center; gap: 7px; min-height: 22px; padding: 2px 0; font-size: 12px; color: var(--foreground, #e9e7de); cursor: pointer; }
+    .set-opt input { width: 14px; height: 14px; margin: 0; flex: 0 0 14px; accent-color: var(--chart-1, #7fb7d9); }
+    .day-pop { position: fixed; z-index: 20; width: 214px; padding: 10px 12px; border: 1px solid var(--border, var(--edge, #3a3a34)); border-radius: 10px; background: var(--surface-elevated, #24241f); color: var(--foreground, #e9e7de); box-shadow: 0 14px 34px rgba(0,0,0,.4); font-size: 12px; }
+    .day-pop[hidden] { display: none; }
+    .day-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-weight: 700; font-size: 12px; }
+    .day-title button { width: 20px; height: 20px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground, #9a988f); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; }
+    .day-title button:hover { background: color-mix(in srgb, var(--foreground, #e9e7de) 8%, transparent); color: var(--foreground, #e9e7de); }
+    .day-row { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; color: var(--muted-foreground, #9a988f); }
+    .day-row b { color: var(--foreground, #e9e7de); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .day-hint { margin-left: auto; font-size: 9px; color: var(--muted-foreground, #9a988f); }
     .card { min-width: 0; border: 1px solid var(--border, var(--edge, #3a3a34)); background: var(--surface-elevated, #24241f); border-radius: calc(var(--radius, 8px) + 2px); padding: 12px 14px; }
-    .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
     .label { font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted-foreground, #9a988f); font-weight: 600; }
     .sub { font-size: 11px; color: var(--muted-foreground, #9a988f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .big { font-size: 26px; line-height: 1.05; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
@@ -329,7 +337,7 @@
       const title = d
         ? `${c.key} · ${fmtInt(d.calls)} steps · ${fmtMoney(d.cost)} · TTFT ${fmtMs(d.ttftMs)} · ${d.tokPerSec ?? '—'} tok/s`
         : `${c.key} · no activity`;
-      return `<div class="cell" data-l="${c.level}" title="${esc(title)}"></div>`;
+      return `<div class="cell" data-l="${c.level}" data-day="${c.key}" ${d ? 'tabindex="0" role="button"' : ''} title="${esc(title)}" aria-label="${esc(title)}"></div>`;
     }).join('')).join('');
     return `
       <div class="months">${months}</div>
@@ -338,6 +346,20 @@
         <div class="grid">${columns}</div>
       </div>
     `;
+  }
+
+  function dayDetails(key, item) {
+    const date = new Date(`${key}T00:00:00`);
+    const label = date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    const head = `<div class="day-title"><span>${esc(label)}</span><button type="button" data-day-close aria-label="Close">×</button></div>`;
+    if (!item) return `${head}<div class="day-row"><span>No activity</span><b>—</b></div>`;
+    return `${head}
+      <div class="day-row"><span>Cost</span><b>${fmtMoney(item.cost)}</b></div>
+      <div class="day-row"><span>Steps</span><b>${fmtInt(item.calls)}</b></div>
+      <div class="day-row"><span>Sessions</span><b>${fmtInt(item.sessions || 0)}</b></div>
+      <div class="day-row"><span>TTFT</span><b>${fmtMs(item.ttftMs)}</b></div>
+      <div class="day-row"><span>Speed</span><b>${item.tokPerSec ?? '—'} tok/s</b></div>
+      <div class="day-row"><span>Generated</span><b>${fmtTokens((item.output || 0) + (item.reasoning || 0))}</b></div>`;
   }
 
   function render() {
@@ -407,11 +429,12 @@
           <div class="card">
             <div class="head"><span class="label">Activity</span><span class="sub">${fmtInt(data.activeDays)} active · ${data.streak}d streak</span></div>
             <div class="heat">${heatmap(data)}</div>
-            <div class="legend"><span>less</span><span class="cell" data-l="0"></span><span class="cell" data-l="1"></span><span class="cell" data-l="2"></span><span class="cell" data-l="3"></span><span class="cell" data-l="5"></span><span>more</span></div>
+            <div class="legend"><span>less</span><span class="cell" data-l="0"></span><span class="cell" data-l="1"></span><span class="cell" data-l="2"></span><span class="cell" data-l="3"></span><span class="cell" data-l="5"></span><span>more</span><span class="day-hint">click a day</span></div>
           </div>` : ''}
         </div>
         ${cardCount === 0 ? '<div class="empty">All cards are hidden. Open Settings to turn them back on.</div>' : ''}
         <div class="foot"><span>${fmtInt(d30.calls)} steps · ${fmtTokens(d30.output + d30.reasoning)} generated · all projects</span><span>updated ${agoText} <button type="button" data-refresh>refresh</button></span></div>
+        <div class="day-pop" data-day-pop hidden></div>
       </div>
     `;
     shadow.querySelector('[data-refresh]')?.addEventListener('click', () => load(true));
@@ -436,6 +459,33 @@
         settingsOpen = true;
         render();
       });
+    });
+    const dayPop = shadow.querySelector('[data-day-pop]');
+    shadow.querySelectorAll('.heat .grid .cell[data-day]').forEach((cell) => {
+      const open = () => {
+        if (!dayPop) return;
+        const key = cell.getAttribute('data-day');
+        const item = (data.days || []).find((day) => day.date === key) || null;
+        dayPop.innerHTML = dayDetails(key, item);
+        dayPop.hidden = false;
+        const rect = cell.getBoundingClientRect();
+        const width = dayPop.offsetWidth || 214;
+        const height = dayPop.offsetHeight || 170;
+        dayPop.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, rect.left + rect.width / 2 - width / 2))}px`;
+        dayPop.style.top = `${Math.min(window.innerHeight - height - 8, rect.bottom + 6)}px`;
+      };
+      cell.addEventListener('click', (event) => {
+        event.stopPropagation();
+        open();
+      });
+      cell.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        open();
+      });
+    });
+    dayPop?.addEventListener('click', (event) => {
+      if (event.target.closest('[data-day-close]')) dayPop.hidden = true;
     });
   }
 
