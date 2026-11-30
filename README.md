@@ -6,10 +6,14 @@ Cost, activity and LLM-timing strip on OpenChamber's **new-session** screen, plu
 
 ![turn line](docs/chat-turn.jpg)
 
+![shell row](docs/shell-row.jpg)
+
 ## What it shows
 
 - **New-session screen** (`Ctrl+N`): cost today / 7 days / 30 days, cache-hit share, all-time cost and tokens, 7-day TTFT, generation speed, average model step, and a 26-week activity heatmap.
 - **Chat turn line**: OpenChamber folds a turn's activity (Settings -> Chat -> Activity -> Collapsed); this patch replaces the generic "Activity" label with `time · generated tokens · words · steps · think · tools · code · web · memory · images · searches · created · +A -B · read lines in files · failed`. Click the row to expand the original thinking/shell/tool rows.
+- **Shell rows**: a shell call collapses to a semantic line such as `node · check public/chat-turns.js · +2`, with known UTF-8/setup prefixes stripped. Click the line for the full raw command, a numbered cleaned list and `UTF-8 setup hidden`; `[IO.File]::...`, `[int]` and other real bracket syntax stay untouched. Complex here-strings fall back to the raw command instead of guessing.
+- **Image previews**: Read File rows for `jpg/png/webp/gif/avif/bmp` get a 64×36 thumbnail; click it for a larger inline preview. Bytes are fetched lazily (only when a thumbnail is visible or opened), downscaled for the thumbnail, capped at 12 MB and two parallel requests, so a long chat does not fetch every screenshot at once.
 - **Day details**: click a heatmap square for date, cost, steps, TTFT, speed, generated tokens and the day's sessions (title, cost, steps; top 8 plus "+N more"). Click a session row to open it; drag it into the composer to insert its title. Empty days say "No activity".
 - **Settings**: bold `Settings` button on the new-session screen (Cost card, all-time block, timings, heatmap), and a gear on every turn line (segments to show, font/time/icon sizes).
 - **Scope**: all projects, read-only from `~/.local/share/opencode/opencode.db`. Aggregate numbers plus session titles in the day popover; no prompts, no message text, no credentials.
@@ -86,5 +90,7 @@ node server.mjs
 
 - Tested on OpenChamber 2.8.1 / OpenCode 2.x. Older builds may lack the fold row (`data-row-key="fold:<turnId>"`) — the chat patch then does nothing while the new-session widget keeps working.
 - Older OpenChamber DOM without `[data-composer-bound]` / `data-prompt-history-search-owner` mounts the widget above the draft heading without the top/bottom pinning.
+- Shell row: the full command is read from the React part; if that internal lookup fails (another React version), the line falls back to the app's 120-character preview and the panel marks it as truncated. Complex here-strings are never split.
+- Image rows need an absolute path in the `read` input or a working `lastDirectory` for relative paths. Files over 12 MB and non-raster formats are skipped.
 - Settings are per webview profile; they do not sync between machines.
 - No npm dependencies: Node built-ins, PowerShell and Task Scheduler only.
