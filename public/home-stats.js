@@ -252,8 +252,11 @@
     .day-row b { color: var(--foreground, #e9e7de); font-weight: 600; font-variant-numeric: tabular-nums; }
     .day-hint { margin-left: auto; font-size: 9px; color: var(--muted-foreground, #9a988f); }
     .day-sessions { display: flex; flex-direction: column; gap: 3px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border, var(--edge, #3a3a34)); }
-    .day-sessions-title { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground, #9a988f); font-weight: 700; }
-    .day-session { display: flex; justify-content: space-between; gap: 8px; min-width: 0; font-size: 11px; color: var(--muted-foreground, #9a988f); }
+    .day-sessions-title { display: flex; justify-content: space-between; gap: 8px; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground, #9a988f); font-weight: 700; }
+    .day-sessions-hint { font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 9px; }
+    .day-session { display: flex; justify-content: space-between; gap: 8px; min-width: 0; margin: 0 -2px; padding: 1px 2px; border-radius: 4px; font-size: 11px; color: var(--muted-foreground, #9a988f); cursor: grab; user-select: none; }
+    .day-session:hover { background: color-mix(in srgb, var(--foreground, #e9e7de) 7%, transparent); }
+    .day-session:active { cursor: grabbing; }
     .day-session .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .day-session .meta { color: var(--foreground, #e9e7de); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .day-more { font-size: 10px; color: var(--muted-foreground, #9a988f); }
@@ -364,10 +367,10 @@
     if (!item) return `${head}<div class="day-row"><span>No activity</span><b>—</b></div>`;
     const list = Array.isArray(item.sessionList) ? item.sessionList : [];
     const sessions = list.length
-      ? `<div class="day-sessions"><div class="day-sessions-title">Sessions · ${fmtInt(item.sessions || list.length)}</div>${list
+      ? `<div class="day-sessions"><div class="day-sessions-title"><span>Sessions · ${fmtInt(item.sessions || list.length)}</span><span class="day-sessions-hint">click · drag</span></div>${list
           .map(
             (session) =>
-              `<div class="day-session" title="${esc(session.id)}"><span class="name">${esc(session.title || session.id.slice(0, 14))}</span><span class="meta">${fmtMoney(session.cost)} · ${fmtInt(session.calls)}</span></div>`,
+              `<div class="day-session" draggable="true" data-session-id="${esc(session.id)}" data-session-title="${esc(session.title || session.id)}" title="Open session · drag to insert the name"><span class="name">${esc(session.title || session.id.slice(0, 14))}</span><span class="meta">${fmtMoney(session.cost)} · ${fmtInt(session.calls)}</span></div>`,
           )
           .join('')}${item.sessions > list.length ? `<div class="day-more">+${item.sessions - list.length} more</div>` : ''}</div>`
       : `<div class="day-row"><span>Sessions</span><b>${fmtInt(item.sessions || 0)}</b></div>`;
@@ -378,6 +381,63 @@
       <div class="day-row"><span>Speed</span><b>${item.tokPerSec ?? '—'} tok/s</b></div>
       <div class="day-row"><span>Generated</span><b>${fmtTokens((item.output || 0) + (item.reasoning || 0))}</b></div>
       ${sessions}`;
+  }
+
+  const SESSION_MIME = 'application/x-openchamber-session';
+
+  function openSessionById(id) {
+    if (!id) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('session', id);
+    url.searchParams.delete('message');
+    window.location.assign(url.toString());
+  }
+
+  function insertSessionTitle(title) {
+    const editor =
+      document.querySelector('[data-chat-input="true"][contenteditable="true"]') ||
+      document.querySelector('[data-chat-input="true"]') ||
+      document.querySelector('.cm-content[contenteditable="true"]') ||
+      document.querySelector('form[data-prompt-history-search-owner="true"] [contenteditable="true"]');
+    if (!editor) return false;
+    editor.focus();
+    const text = title.endsWith(' ') ? title : `${title} `;
+    const before = editor.textContent || '';
+    const transfer = new DataTransfer();
+    transfer.setData('text/plain', text);
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: transfer });
+    editor.dispatchEvent(paste);
+    setTimeout(() => {
+      if ((editor.textContent || '') !== before) return;
+      editor.focus();
+      document.execCommand('insertText', false, text);
+    }, 0);
+    return true;
+  }
+
+  function onSessionDragOver(event) {
+    const types = event.dataTransfer?.types;
+    if (!types || !Array.from(types).includes(SESSION_MIME)) return;
+    const composer = event.target?.closest?.(
+      'form[data-prompt-history-search-owner="true"], [data-composer-bound="true"]',
+    );
+    if (!composer) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }
+
+  function onSessionDrop(event) {
+    const transfer = event.dataTransfer;
+    if (!transfer || !Array.from(transfer.types || []).includes(SESSION_MIME)) return;
+    const composer = event.target?.closest?.(
+      'form[data-prompt-history-search-owner="true"], [data-composer-bound="true"]',
+    );
+    if (!composer) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const title = transfer.getData('text/plain') || transfer.getData(SESSION_MIME);
+    if (title) insertSessionTitle(title);
   }
 
   function render() {
@@ -505,7 +565,25 @@
       });
     });
     dayPop?.addEventListener('click', (event) => {
-      if (event.target.closest('[data-day-close]')) dayPop.hidden = true;
+      if (event.target.closest('[data-day-close]')) {
+        dayPop.hidden = true;
+        return;
+      }
+      const sessionRow = event.target.closest('.day-session');
+      if (sessionRow) {
+        event.preventDefault();
+        openSessionById(sessionRow.getAttribute('data-session-id'));
+      }
+    });
+    dayPop?.addEventListener('dragstart', (event) => {
+      const sessionRow = event.target.closest('.day-session');
+      if (!sessionRow || !event.dataTransfer) return;
+      const id = sessionRow.getAttribute('data-session-id');
+      const title = sessionRow.getAttribute('data-session-title') || id;
+      event.dataTransfer.setData(SESSION_MIME, id);
+      event.dataTransfer.setData('text/plain', title);
+      event.dataTransfer.setData('text/uri-list', `openchamber://session/${id}`);
+      event.dataTransfer.effectAllowed = 'copy';
     });
   }
 
@@ -624,6 +702,8 @@
         load(true);
       }
     });
+    document.addEventListener('dragover', onSessionDragOver, true);
+    document.addEventListener('drop', onSessionDrop, true);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
