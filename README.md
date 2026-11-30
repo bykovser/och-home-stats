@@ -10,9 +10,9 @@ Cost, activity and LLM-timing strip on OpenChamber's **new-session** screen, plu
 
 - **New-session screen** (`Ctrl+N`): cost today / 7 days / 30 days, cache-hit share, all-time cost and tokens, 7-day TTFT, generation speed, average model step, and a 26-week activity heatmap.
 - **Chat turn line**: OpenChamber folds a turn's activity (Settings -> Chat -> Activity -> Collapsed); this patch replaces the generic "Activity" label with `time · generated tokens · words · steps · think · tools · code · web · memory · images · searches · created · +A -B · read lines in files · failed`. Click the row to expand the original thinking/shell/tool rows.
-- **Day details**: click a heatmap square for date, cost, steps, sessions, TTFT, speed and generated tokens; empty days say "No activity".
+- **Day details**: click a heatmap square for date, cost, steps, TTFT, speed, generated tokens and the day's sessions (title, cost, steps; top 8 plus "+N more"). Empty days say "No activity".
 - **Settings**: bold `Settings` button on the new-session screen (Cost card, all-time block, timings, heatmap), and a gear on every turn line (segments to show, font/time/icon sizes).
-- **Scope**: all projects, read-only from `~/.local/share/opencode/opencode.db`. Aggregate numbers only: no prompts, no message text, no credentials.
+- **Scope**: all projects, read-only from `~/.local/share/opencode/opencode.db`. Aggregate numbers plus session titles in the day popover; no prompts, no message text, no credentials.
 
 Open `presentation.html` for the pitch page with embedded screenshots.
 
