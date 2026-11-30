@@ -230,6 +230,9 @@
     @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }
     .stats-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .stats-kicker { font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted-foreground, #9a988f); font-weight: 700; }
+    .stats-actions { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .stats-updated { font-size: 10px; color: var(--muted-foreground, #9a988f); white-space: nowrap; }
+    @media (max-width: 560px) { .stats-updated { display: none; } }
     .stats-settings { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--border, var(--edge, #3a3a34)); border-radius: 8px; background: var(--surface-elevated, #24241f); color: var(--foreground, #e9e7de); font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .01em; cursor: pointer; }
     .stats-settings:hover { border-color: color-mix(in srgb, var(--foreground, #e9e7de) 22%, var(--border, var(--edge, #3a3a34))); background: color-mix(in srgb, var(--surface-elevated, #24241f) 82%, var(--foreground, #e9e7de)); }
     .stats-settings svg { width: 14px; height: 14px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -240,7 +243,7 @@
     .settings-title button:hover { background: color-mix(in srgb, var(--foreground, #e9e7de) 8%, transparent); color: var(--foreground, #e9e7de); }
     .set-opt { display: flex; align-items: center; gap: 7px; min-height: 22px; padding: 2px 0; font-size: 12px; color: var(--foreground, #e9e7de); cursor: pointer; }
     .set-opt input { width: 14px; height: 14px; margin: 0; flex: 0 0 14px; accent-color: var(--chart-1, #7fb7d9); }
-    .day-pop { position: fixed; z-index: 20; width: 214px; padding: 10px 12px; border: 1px solid var(--border, var(--edge, #3a3a34)); border-radius: 10px; background: var(--surface-elevated, #24241f); color: var(--foreground, #e9e7de); box-shadow: 0 14px 34px rgba(0,0,0,.4); font-size: 12px; }
+    .day-pop { position: fixed; z-index: 20; width: 224px; max-height: 70vh; overflow: auto; padding: 10px 12px; border: 1px solid var(--border, var(--edge, #3a3a34)); border-radius: 10px; background: var(--surface-elevated, #24241f); color: var(--foreground, #e9e7de); box-shadow: 0 14px 34px rgba(0,0,0,.4); font-size: 12px; }
     .day-pop[hidden] { display: none; }
     .day-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-weight: 700; font-size: 12px; }
     .day-title button { width: 20px; height: 20px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground, #9a988f); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; }
@@ -248,6 +251,12 @@
     .day-row { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; color: var(--muted-foreground, #9a988f); }
     .day-row b { color: var(--foreground, #e9e7de); font-weight: 600; font-variant-numeric: tabular-nums; }
     .day-hint { margin-left: auto; font-size: 9px; color: var(--muted-foreground, #9a988f); }
+    .day-sessions { display: flex; flex-direction: column; gap: 3px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border, var(--edge, #3a3a34)); }
+    .day-sessions-title { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground, #9a988f); font-weight: 700; }
+    .day-session { display: flex; justify-content: space-between; gap: 8px; min-width: 0; font-size: 11px; color: var(--muted-foreground, #9a988f); }
+    .day-session .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .day-session .meta { color: var(--foreground, #e9e7de); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .day-more { font-size: 10px; color: var(--muted-foreground, #9a988f); }
     .card { min-width: 0; border: 1px solid var(--border, var(--edge, #3a3a34)); background: var(--surface-elevated, #24241f); border-radius: calc(var(--radius, 8px) + 2px); padding: 12px 14px; }
     .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
     .label { font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted-foreground, #9a988f); font-weight: 600; }
@@ -353,13 +362,22 @@
     const label = date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     const head = `<div class="day-title"><span>${esc(label)}</span><button type="button" data-day-close aria-label="Close">×</button></div>`;
     if (!item) return `${head}<div class="day-row"><span>No activity</span><b>—</b></div>`;
+    const list = Array.isArray(item.sessionList) ? item.sessionList : [];
+    const sessions = list.length
+      ? `<div class="day-sessions"><div class="day-sessions-title">Sessions · ${fmtInt(item.sessions || list.length)}</div>${list
+          .map(
+            (session) =>
+              `<div class="day-session" title="${esc(session.id)}"><span class="name">${esc(session.title || session.id.slice(0, 14))}</span><span class="meta">${fmtMoney(session.cost)} · ${fmtInt(session.calls)}</span></div>`,
+          )
+          .join('')}${item.sessions > list.length ? `<div class="day-more">+${item.sessions - list.length} more</div>` : ''}</div>`
+      : `<div class="day-row"><span>Sessions</span><b>${fmtInt(item.sessions || 0)}</b></div>`;
     return `${head}
       <div class="day-row"><span>Cost</span><b>${fmtMoney(item.cost)}</b></div>
       <div class="day-row"><span>Steps</span><b>${fmtInt(item.calls)}</b></div>
-      <div class="day-row"><span>Sessions</span><b>${fmtInt(item.sessions || 0)}</b></div>
       <div class="day-row"><span>TTFT</span><b>${fmtMs(item.ttftMs)}</b></div>
       <div class="day-row"><span>Speed</span><b>${item.tokPerSec ?? '—'} tok/s</b></div>
-      <div class="day-row"><span>Generated</span><b>${fmtTokens((item.output || 0) + (item.reasoning || 0))}</b></div>`;
+      <div class="day-row"><span>Generated</span><b>${fmtTokens((item.output || 0) + (item.reasoning || 0))}</b></div>
+      ${sessions}`;
   }
 
   function render() {
@@ -392,7 +410,10 @@
       <div class="wrap">
         <div class="stats-head">
           <span class="stats-kicker">Session stats</span>
-          <button type="button" class="stats-settings" data-settings aria-expanded="${settingsOpen}">${GEAR_SVG}<span>Settings</span></button>
+          <div class="stats-actions">
+            <span class="stats-updated">updated ${agoText}</span>
+            <button type="button" class="stats-settings" data-settings aria-expanded="${settingsOpen}">${GEAR_SVG}<span>Settings</span></button>
+          </div>
           <div class="settings-pop" data-settings-pop ${settingsOpen ? '' : 'hidden'}>
             <div class="settings-title"><span>Home stats</span><button type="button" data-settings-close aria-label="Close">×</button></div>
             ${option('cost', 'Cost card')}
@@ -433,7 +454,6 @@
           </div>` : ''}
         </div>
         ${cardCount === 0 ? '<div class="empty">All cards are hidden. Open Settings to turn them back on.</div>' : ''}
-        <div class="foot"><span>${fmtInt(d30.calls)} steps · ${fmtTokens(d30.output + d30.reasoning)} generated · all projects</span><span>updated ${agoText} <button type="button" data-refresh>refresh</button></span></div>
         <div class="day-pop" data-day-pop hidden></div>
       </div>
     `;
