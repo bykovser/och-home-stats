@@ -1,0 +1,370 @@
+// Per-turn activity summary for the chat view.
+// Reads the same OpenCode database as stats.mjs, but keeps the numbers per
+// user turn: how long it took, how many steps/tokens, what the tools did.
+// Aggregate numbers only: no message text, no prompts, no credentials.
+
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { DB_PATH } from './stats.mjs';
+
+const MAX_TURNS = 2000;
+
+function num(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function lineCount(text) {
+  if (typeof text !== 'string' || text.length === 0) return 0;
+  const lines = text.split(/\r?\n/);
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+  return lines.length;
+}
+
+function pathKey(value) {
+  return String(value || '')
+    .replace(/\\/g, '/')
+    .replace(/\/+$/, '')
+    .toLowerCase();
+}
+
+function filePath(input) {
+  return input?.path ?? input?.filePath ?? input?.file_path ?? input?.file ?? '';
+}
+
+function modelLabel(model) {
+  if (!model || typeof model !== 'object') return '';
+  const provider = model.providerID || model.provider || '?';
+  const id = model.id || model.modelID || '?';
+  const variant = model.variant ? `#${model.variant}` : '';
+  return `${provider}/${id}${variant}`;
+}
+
+function parseJson(value) {
+  try {
+    return typeof value === 'string' ? JSON.parse(value) : value;
+  } catch {
+    return null;
+  }
+}
+
+function detectSchema(db) {
+  const names = new Set(
+    db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((row) => row.name),
+  );
+  if (names.has('session_message')) return 'v2';
+  if (names.has('message')) return 'v1';
+  return null;
+}
+
+function loadMessages(db, schema) {
+  if (schema === 'v2') {
+    return db
+      .prepare('SELECT id, session_id, type, seq, time_created, data FROM session_message ORDER BY session_id, seq ASC')
+      .all();
+  }
+  return db
+    .prepare('SELECT id, session_id, time_created, data FROM message ORDER BY session_id, time_created ASC')
+    .all();
+}
+
+function loadParts(db, schema) {
+  const names = new Set(
+    db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((row) => row.name),
+  );
+  const table = schema === 'v2' && names.has('session_part') ? 'session_part' : names.has('part') ? 'part' : null;
+  if (!table) return new Map();
+  const columns = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((column) => column.name));
+  const typeColumn = columns.has('type') ? 'type' : 'NULL AS type';
+  const order = columns.has('ordinal')
+    ? 'ordinal'
+    : columns.has('time_created')
+      ? 'time_created'
+      : 'rowid';
+  const rows = db
+    .prepare(`SELECT message_id, session_id, ${typeColumn}, data FROM ${table} ORDER BY message_id, ${order} ASC`)
+    .all();
+  const byMessage = new Map();
+  for (const row of rows) {
+    const data = parseJson(row.data) || {};
+    const part = { ...row, type: row.type || data.type || '' };
+    const list = byMessage.get(row.message_id);
+    if (list) list.push(part);
+    else byMessage.set(row.message_id, [part]);
+  }
+  return byMessage;
+}
+
+function emptyStats(turn) {
+  return {
+    sessionID: turn.sessionID,
+    start: turn.start,
+    end: 0,
+    durationMs: 0,
+    live: false,
+    steps: 0,
+    tokens: { input: 0, output: 0, reasoning: 0, generated: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    cost: 0,
+    tools: 0,
+    commands: 0,
+    scripts: 0,
+    created: 0,
+    changedFiles: 0,
+    additions: 0,
+    deletions: 0,
+    reads: 0,
+    readFiles: 0,
+    readLines: 0,
+    searches: 0,
+    web: 0,
+    memory: 0,
+    images: 0,
+    words: 0,
+    thinking: 0,
+    failed: 0,
+    subagents: 0,
+    model: '',
+  };
+}
+
+function wordCount(text) {
+  if (typeof text !== 'string') return 0;
+  const trimmed = text.trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
+}
+
+function classifyTool(stats, name, nested = false) {
+  const tool = String(name || '').toLowerCase();
+  if (tool === 'shell' || tool === 'bash') stats.commands += 1;
+  if (!nested && (tool === 'execute' || tool === 'run_code')) stats.scripts += 1;
+  if (
+    tool.startsWith('sharedmem_') ||
+    tool.startsWith('brain_') ||
+    tool.includes('knowledge') ||
+    tool.startsWith('openchamber_memory') ||
+    tool.startsWith('memory_')
+  ) {
+    stats.memory += 1;
+  }
+  if (
+    tool.startsWith('clover') ||
+    tool === 'generate_image' ||
+    tool === 'generate_video' ||
+    tool.includes('image_analysis') ||
+    tool === 'openchamber_image'
+  ) {
+    stats.images += 1;
+  }
+  if (
+    tool === 'webfetch' ||
+    tool === 'web_search' ||
+    tool === 'web_search_ddg' ||
+    tool === 'web_fetch_ts' ||
+    tool === 'ds_search'
+  ) {
+    stats.web += 1;
+  }
+  if (tool === 'grep' || tool === 'glob') stats.searches += 1;
+  if (tool === 'subagent') stats.subagents += 1;
+}
+
+function applyPart(stats, part, changed, readFiles) {
+  const data = parseJson(part.data);
+  if (!data) return;
+  if (part.type === 'reasoning') stats.thinking += 1;
+  if (part.type === 'text' || part.type === 'reasoning') {
+    const text =
+      typeof data.text === 'string'
+        ? data.text
+        : typeof data.content === 'string'
+          ? data.content
+          : '';
+    stats.words += wordCount(text);
+  }
+  if (part.type !== 'tool') return;
+  const name = String(data.name || data.tool || '');
+  const state = data.state || {};
+  const input = state.input || {};
+  const ok = state.status === 'completed';
+  stats.tools += 1;
+  if (state.status === 'error') stats.failed += 1;
+
+  classifyTool(stats, name);
+  if (name === 'execute' || name === 'run_code') {
+    const calls = Array.isArray(state.metadata?.toolCalls) ? state.metadata.toolCalls : [];
+    for (const call of calls) classifyTool(stats, call?.tool, true);
+  }
+  if (name === 'write' && ok) {
+    stats.created += 1;
+    const key = pathKey(filePath(input));
+    if (key) {
+      changed.add(key);
+      stats.additions += lineCount(input.content);
+    }
+  } else if (name === 'edit' && ok) {
+    const key = pathKey(filePath(input));
+    if (key) changed.add(key);
+    const patch = Array.isArray(state.metadata?.files)
+      ? state.metadata.files.find((file) => typeof file?.patch === 'string')?.patch
+      : '';
+    if (patch) {
+      for (const line of patch.split(/\r?\n/)) {
+        if (line.startsWith('+') && !line.startsWith('+++')) stats.additions += 1;
+        else if (line.startsWith('-') && !line.startsWith('---')) stats.deletions += 1;
+      }
+    } else {
+      stats.additions += lineCount(input.newString);
+      stats.deletions += lineCount(input.oldString);
+    }
+  } else if ((name === 'patch' || name === 'apply_patch') && ok) {
+    const text = String(input.patchText || input.patch || input.diff || '');
+    if (text) {
+      for (const line of text.split(/\r?\n/)) {
+        if (line.startsWith('*** Update File:') || line.startsWith('*** Add File:')) {
+          const key = pathKey(line.replace(/^\*\*\* (?:Update|Add) File:\s*/, ''));
+          if (key) changed.add(key);
+        } else if (line.startsWith('+') && !line.startsWith('+++')) {
+          stats.additions += 1;
+        } else if (line.startsWith('-') && !line.startsWith('---')) {
+          stats.deletions += 1;
+        }
+      }
+    }
+  }
+
+  if (name === 'read') {
+    stats.reads += 1;
+    const key = pathKey(filePath(input));
+    if (key) readFiles.add(key);
+    if (ok) {
+      const text = state.content;
+      const lines = Array.isArray(text)
+        ? text.reduce((sum, block) => sum + lineCount(block?.text), 0)
+        : lineCount(text);
+      stats.readLines += lines;
+    }
+  }
+}
+
+function finalizeTurn(turn, partsByMessage, now) {
+  const stats = emptyStats(turn);
+  const changed = new Set();
+  const readFiles = new Set();
+  let completed = 0;
+  let streamed = 0;
+
+  for (const assistant of turn.assistants) {
+    const msg = assistant.msg;
+    stats.steps += 1;
+    const finished = num(msg.time?.completed);
+    const streamedAt = num(msg.time?.streamed);
+    if (finished) completed = Math.max(completed, finished);
+    if (streamedAt) streamed = Math.max(streamed, streamedAt);
+    if (msg.model) stats.model = modelLabel(msg.model) || stats.model;
+    else if (msg.modelID) {
+      stats.model = `${msg.providerID || '?'}/${msg.modelID}${msg.variant ? `#${msg.variant}` : ''}`;
+    }
+    stats.cost += num(msg.cost);
+    stats.tokens.input += num(msg.tokens?.input);
+    stats.tokens.output += num(msg.tokens?.output);
+    stats.tokens.reasoning += num(msg.tokens?.reasoning);
+    stats.tokens.cacheRead += num(msg.tokens?.cache?.read ?? msg.tokens?.cacheRead);
+    stats.tokens.cacheWrite += num(msg.tokens?.cache?.write ?? msg.tokens?.cacheWrite);
+
+    const parts = partsByMessage.get(assistant.id);
+    if (parts) for (const part of parts) applyPart(stats, part, changed, readFiles);
+  }
+
+  stats.tokens.generated = stats.tokens.output + stats.tokens.reasoning;
+  stats.tokens.total = stats.tokens.input + stats.tokens.generated;
+  stats.changedFiles = changed.size;
+  stats.readFiles = readFiles.size;
+
+  const last = turn.assistants.at(-1)?.msg;
+  const lastCompleted = num(last?.time?.completed);
+  const lastStreamed = num(last?.time?.streamed);
+  stats.start = Math.max(0, stats.start);
+  const endedAt = Math.max(completed, streamed, lastCompleted, lastStreamed);
+  stats.live = lastCompleted === 0 && now - stats.start < 15 * 60_000;
+  stats.end = stats.live ? now : endedAt || now;
+  stats.durationMs = Math.max(0, stats.end - stats.start);
+  return stats;
+}
+
+export function computeTurnStats() {
+  if (!fs.existsSync(DB_PATH)) {
+    return { ok: false, error: 'opencode.db not found', dbPath: DB_PATH };
+  }
+  const db = new DatabaseSync(DB_PATH, { readOnly: true, timeout: 5000 });
+  try {
+    const schema = detectSchema(db);
+    if (!schema) return { ok: false, error: 'no message table (v1/v2)', dbPath: DB_PATH };
+    const messages = loadMessages(db, schema);
+    const partsByMessage = loadParts(db, schema);
+    const turns = new Map();
+    let current = null;
+    let currentSession = '';
+
+    for (const row of messages) {
+      if (row.session_id !== currentSession) {
+        currentSession = row.session_id;
+        current = null;
+      }
+      const msg = parseJson(row.data) || {};
+      const type = schema === 'v2' ? row.type : String(msg.role || '');
+      const isUser = type === 'user';
+      const isAssistant = type === 'assistant';
+      if (isUser || type === 'compaction') {
+        current = {
+          id: row.id,
+          sessionID: row.session_id,
+          start: num(msg.time?.created) || num(row.time_created),
+          assistants: [],
+        };
+        continue;
+      }
+      if (!isAssistant) continue;
+      if (!current) {
+        current = {
+          id: row.id,
+          sessionID: row.session_id,
+          start: num(msg.time?.created) || num(row.time_created),
+          assistants: [],
+        };
+      }
+      current.assistants.push({ id: row.id, msg });
+      turns.set(current.id, current);
+    }
+
+    const now = Date.now();
+    const out = {};
+    const aliases = {};
+    let count = 0;
+    for (const turn of [...turns.values()].sort((a, b) => b.start - a.start)) {
+      if (turn.assistants.length === 0) continue;
+      const stats = finalizeTurn(turn, partsByMessage, now);
+      out[turn.id] = stats;
+      for (const assistant of turn.assistants) aliases[assistant.id] = turn.id;
+      count += 1;
+      if (count >= MAX_TURNS) break;
+    }
+
+    return {
+      ok: true,
+      schema,
+      generatedAt: now,
+      turns: out,
+      aliases,
+      count,
+      sessions: new Set(Object.values(out).map((turn) => turn.sessionID)).size,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+      dbPath: DB_PATH,
+    };
+  } finally {
+    db.close();
+  }
+}
