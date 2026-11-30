@@ -1026,13 +1026,29 @@
 
   function cleanShell(text, truncated) {
     const split = splitShell(text);
-    if (split.uncertain) return { raw: text, commands: [], setup: 0, utf8: 0, uncertain: true, truncated };
+    if (split.uncertain) return { raw: text, commands: [], setup: 0, utf8: 0, uncertain: true, truncated, vars: new Map() };
     const commands = [];
+    const vars = new Map();
     let setup = 0;
     let utf8 = 0;
     for (const part of split.parts) {
       const command = part.trim().replace(/^[;&]+|[;&]+$/g, '').trim();
       if (!command) continue;
+      const assignment = command.match(/^\$([A-Za-z_][\w]*)\s*=\s*(.+)$/s);
+      if (assignment) {
+        let value = assignment[2].trim();
+        const quoted = /^(['"]).*\1$/s.test(value);
+        if (quoted) value = value.slice(1, -1);
+        if (
+          value &&
+          !value.includes('$(') &&
+          !value.includes('`') &&
+          !/^\$/.test(value) &&
+          (quoted || !/\s/.test(value))
+        ) {
+          vars.set(assignment[1].toLowerCase(), value);
+        }
+      }
       if (isSetupSegment(command)) {
         setup += 1;
         if (isEncodingSetup(command)) utf8 += 1;
@@ -1041,7 +1057,7 @@
       commands.push(command);
     }
     if (!commands.length) {
-      return { raw: text, commands: [], setup: 0, utf8: 0, uncertain: true, truncated };
+      return { raw: text, commands: [], setup: 0, utf8: 0, uncertain: true, truncated, vars };
     }
     const note =
       setup === 0
@@ -1049,7 +1065,15 @@
         : utf8 === setup
           ? 'UTF-8 setup hidden'
           : `${setup} setup ${setup === 1 ? 'step' : 'steps'} hidden`;
-    return { raw: text, commands, setup, utf8, note, uncertain: false, truncated };
+    return { raw: text, commands, setup, utf8, note, uncertain: false, truncated, vars };
+  }
+
+  function resolveVars(value, vars) {
+    if (!vars || !vars.size) return String(value || '');
+    return String(value || '').replace(/\$([A-Za-z_][\w]*)/g, (match, name) => {
+      const found = vars.get(name.toLowerCase());
+      return found === undefined ? match : found;
+    });
   }
 
   function shellTokens(command) {
@@ -1099,16 +1123,16 @@
     return '';
   }
 
-  function describeCommand(command) {
+  function describeCommand(command, vars) {
     const text = String(command || '').trim().replace(/^&\s+/, '');
     if (!text) return null;
     if (text.startsWith('[')) return { verb: 'powershell', detail: clip(shortenPaths(text), 70) };
     const assignment = text.match(/^\$[A-Za-z_][\w]*\s*=\s*(.+)$/s);
     if (assignment && !/^['"]/.test(assignment[1].trim())) {
-      const nested = describeCommand(assignment[1]);
+      const nested = describeCommand(assignment[1], vars);
       if (nested) return nested;
     }
-    const tokens = shellTokens(text);
+    const tokens = shellTokens(text).map((token) => resolveVars(token, vars));
     if (!tokens.length) return null;
     const exe = baseName(tokens[0]).replace(/\.(?:exe|cmd|bat|ps1)$/i, '').toLowerCase();
     const args = tokens.slice(1);
@@ -1246,7 +1270,7 @@
       return { ...cleaned, verb: 'shell', detail: clip(shortenPaths(cleaned.raw), 64), extra: 0 };
     }
     const first = cleaned.commands[0];
-    const described = describeCommand(first);
+    const described = describeCommand(first, cleaned.vars);
     return {
       ...cleaned,
       verb: described?.verb || 'shell',
@@ -1436,7 +1460,7 @@
       for (const command of shell.commands) {
         const item = document.createElement('li');
         const code = document.createElement('code');
-        code.textContent = shortenPaths(command);
+        code.textContent = shortenPaths(resolveVars(command, shell.vars));
         item.append(code);
         list.append(item);
       }
