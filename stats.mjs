@@ -31,6 +31,7 @@ function emptyBucket(date) {
     cost: 0,
     calls: 0,
     sessions: new Set(),
+    sessionStats: new Map(),
     input: 0,
     output: 0,
     reasoning: 0,
@@ -70,12 +71,22 @@ function addMessage(bucket, msg, created, first, done) {
   }
 }
 
-function finaliseBucket(b) {
+function finaliseBucket(b, titles = new Map()) {
+  const sessionList = [...(b.sessionStats || new Map()).entries()]
+    .map(([id, stat]) => ({
+      id,
+      title: String(titles.get(id) || ''),
+      cost: Math.round(stat.cost * 1e6) / 1e6,
+      calls: stat.calls,
+    }))
+    .sort((a, b) => b.cost - a.cost)
+    .slice(0, 8);
   return {
     date: b.date,
     cost: Math.round(b.cost * 1e6) / 1e6,
     calls: b.calls,
     sessions: b.sessions.size,
+    sessionList,
     input: b.input,
     output: b.output,
     reasoning: b.reasoning,
@@ -116,6 +127,7 @@ export function computeSummary() {
   const db = new DatabaseSync(DB_PATH, { readOnly: true, timeout: 5000 });
   let schema = null;
   let rows = [];
+  const titles = new Map();
   try {
     const tables = new Set(
       db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name),
@@ -136,6 +148,16 @@ export function computeSummary() {
             )
             .all()
         : db.prepare('SELECT session_id, time_created, data FROM message ORDER BY time_created ASC').all();
+    const titleTable = tables.has('session_v2') ? 'session_v2' : tables.has('session') ? 'session' : null;
+    if (titleTable) {
+      try {
+        for (const row of db.prepare(`SELECT id, title FROM ${titleTable}`).all()) {
+          titles.set(row.id, String(row.title || ''));
+        }
+      } catch {
+        // Older schemas may not have a title column; sessions stay unnamed.
+      }
+    }
   } catch (error) {
     return {
       ok: false,
@@ -168,6 +190,10 @@ export function computeSummary() {
     if (!byDay.has(key)) byDay.set(key, emptyBucket(key));
     const bucket = byDay.get(key);
     bucket.sessions.add(row.session_id);
+    const sessionStat = bucket.sessionStats.get(row.session_id) || { cost: 0, calls: 0 };
+    sessionStat.cost += Number(msg.cost) || 0;
+    sessionStat.calls += 1;
+    bucket.sessionStats.set(row.session_id, sessionStat);
     addMessage(bucket, msg, created, first, done);
 
     const modelId = msg.model
@@ -202,7 +228,7 @@ export function computeSummary() {
   for (let i = 0; i < HEATMAP_DAYS; i += 1) {
     const key = dayKey(addDays(heatStart, i));
     const b = byDay.get(key);
-    days.push(b ? finaliseBucket(b) : finaliseBucket(emptyBucket(key)));
+    days.push(b ? finaliseBucket(b, titles) : finaliseBucket(emptyBucket(key), titles));
   }
 
   const period = (from) => {
@@ -216,7 +242,7 @@ export function computeSummary() {
 
   const todayStats = (() => {
     const b = byDay.get(dayKey(today));
-    return b ? finaliseBucket(b) : finaliseBucket(emptyBucket(dayKey(today)));
+    return b ? finaliseBucket(b, titles) : finaliseBucket(emptyBucket(dayKey(today)), titles);
   })();
   const d7 = period(addDays(today, -6));
   const d30 = period(addDays(today, -29));
