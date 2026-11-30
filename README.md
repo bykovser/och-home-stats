@@ -1,0 +1,89 @@
+# och-home-stats
+
+Cost, activity and LLM-timing strip on OpenChamber's **new-session** screen, plus one stats line per chat turn.
+
+![home stats](docs/home-stats.jpg)
+
+![turn line](docs/chat-turn.jpg)
+
+## What it shows
+
+- **New-session screen** (`Ctrl+N`): cost today / 7 days / 30 days, cache-hit share, all-time cost and tokens, 7-day TTFT, generation speed, average model step, and a 26-week activity heatmap.
+- **Chat turn line**: OpenChamber folds a turn's activity (Settings -> Chat -> Activity -> Collapsed); this patch replaces the generic "Activity" label with `time · generated tokens · words · steps · think · tools · code · web · memory · images · searches · created · +A -B · read lines in files · failed`. Click the row to expand the original thinking/shell/tool rows.
+- **Settings**: bold `Settings` button on the new-session screen (Cost card, all-time block, timings, heatmap), and a gear on every turn line (segments to show, font/time/icon sizes).
+- **Scope**: all projects, read-only from `~/.local/share/opencode/opencode.db`. Aggregate numbers only: no prompts, no message text, no credentials.
+
+Open `presentation.html` for the pitch page with embedded screenshots.
+
+## Why this is a shell patch, not an extension
+
+OpenChamber SDK 2.8.1 exposes extensions only as `panel`, `page`, `statusSection`, `blocks`, `actions` and `commands`. There is no contribution slot for the new-session screen or the chat activity row, so an official extension cannot render there. This project injects two script tags into `web-dist/index.html` and copies the scripts and snapshots next to it.
+
+## Install (Windows)
+
+Requirements: OpenChamber Electron 2.8.x launched at least once, Node.js 22.5+ on `PATH` (`node:sqlite`).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File <path>\och-home-stats\install.ps1
+```
+
+If OpenChamber is installed outside `%LOCALAPPDATA%\Programs\@openchamberelectron`, pass `-WebDist <...\resources\web-dist>`.
+
+Then:
+
+1. `Settings -> Chat -> Activity -> Collapsed` — required for the turn line (native fold).
+2. Hard-reload the window: `Ctrl+Shift+R`.
+3. Check `%USERPROFILE%\.dsh\home-stats\collect.log` for `ok (v2) ... turns=...`.
+
+The installer writes `home-stats.js`, `chat-turns.js`, `home-stats-data.json`, `home-stats-turns.json` into `web-dist`, adds both script tags, and creates the scheduled task `dsh-och-home-stats`, which re-runs `collect.mjs` every minute through `wscript.exe` + `run-hidden.vbs` (no console window). The task also repairs the files and tags after an OpenChamber update replaces `web-dist`.
+
+Uninstall:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File <path>\och-home-stats\uninstall.ps1
+```
+
+## Data
+
+- `session_message`: duration, model steps, tokens, cost per turn.
+- `session_part`: tool names, words, created files, `+/−` from edit patches, read lines, searches; nested tools inside an `execute` script are counted too.
+- Older OpenCode 1.x databases (`message` table) are detected; tool-level details need the `part` table.
+- Turn stats are written for the most recent 2000 turns.
+
+## Settings location
+
+Both panels keep their state in `localStorage` of the OpenChamber webview: `och-home-stats-settings-v1` (home cards) and `och-turn-stats-settings-v2` (turn line).
+
+## Dev preview
+
+```powershell
+node server.mjs
+```
+
+- <http://127.0.0.1:47821/demo> — widget preview with real data
+- <http://127.0.0.1:47821/demo-desktop> — desktop draft mock
+- <http://127.0.0.1:47821/icons> — SVG icon pack (atom at 0.6 / 0.8 / 1.0)
+- <http://127.0.0.1:47821/presentation> — pitch page
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `stats.mjs` | read-only DB aggregation for the new-session widget |
+| `turns.mjs` | read-only per-turn activity aggregation |
+| `collect.mjs` | writes both snapshots and patches `web-dist` |
+| `public/home-stats.js` | new-session widget (shadow DOM) + settings |
+| `public/chat-turns.js` | turn line, settings panel, SVG icons |
+| `public/icon-pack.html` | SVG icon pack (`/icons`) |
+| `presentation.html` | self-contained pitch page |
+| `public/demo.html`, `public/demo-desktop.html` | standalone previews |
+| `server.mjs` | dev server only; not installed |
+| `run-hidden.vbs` | starts the collector with no console window |
+| `install.ps1`, `uninstall.ps1` | scheduled task + files lifecycle |
+
+## Known limits
+
+- Tested on OpenChamber 2.8.1 / OpenCode 2.x. Older builds may lack the fold row (`data-row-key="fold:<turnId>"`) — the chat patch then does nothing while the new-session widget keeps working.
+- Older OpenChamber DOM without `[data-composer-bound]` / `data-prompt-history-search-owner` mounts the widget above the draft heading without the top/bottom pinning.
+- Settings are per webview profile; they do not sync between machines.
+- No npm dependencies: Node built-ins, PowerShell and Task Scheduler only.
