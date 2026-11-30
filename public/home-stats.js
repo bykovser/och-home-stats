@@ -1,0 +1,561 @@
+// OpenChamber new-session widget: cost, activity heatmap and LLM timings.
+// Injected into the app shell, renders only on the empty/new-session screen.
+// Data comes from the local home-stats service (127.0.0.1:47821).
+(function () {
+  'use strict';
+  if (window.__ochHomeStatsLoaded) return;
+  window.__ochHomeStatsLoaded = true;
+
+  const ENDPOINT = window.__OCH_HOME_STATS_ENDPOINT__ || '/home-stats-data.json';
+  const REFRESH_MS = 60_000;
+  const HOST_ID = 'och-home-stats-host';
+  const TITLE_RE = /^(What are we working on|What's next for|What are we building|Bug or idea|Where do we start|Still up|The night shift|Everyone's asleep|Quiet hours|What are we summoning|Which bugs are haunting|One more thing)/i;
+
+  let host = null;
+  let shadow = null;
+  let data = null;
+  let fetchedAt = 0;
+  let loading = false;
+  let timer = null;
+  let layoutRoot = null;
+  let composerWrap = null;
+
+  const HOME_SETTINGS_KEY = 'och-home-stats-settings-v1';
+  const HOME_DEFAULTS = { cost: true, allTime: true, timings: true, activity: true };
+  let homeSettings = loadHomeSettings();
+  let settingsOpen = false;
+
+  function loadHomeSettings() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(HOME_SETTINGS_KEY) || 'null');
+      return { ...HOME_DEFAULTS, ...(raw && typeof raw === 'object' ? raw : {}) };
+    } catch {
+      return { ...HOME_DEFAULTS };
+    }
+  }
+
+  function saveHomeSettings() {
+    try {
+      localStorage.setItem(HOME_SETTINGS_KEY, JSON.stringify(homeSettings));
+    } catch {
+      // Local storage can be unavailable; the panel still works for this page.
+    }
+  }
+
+  const LAYOUT_STYLE_ID = 'och-home-stats-layout';
+  const LAYOUT_CSS = `
+    [data-och-home-stats-draft="true"] > #${HOST_ID} { flex: 0 0 auto; margin: 18px auto 0; }
+    [data-och-home-stats-draft="true"] .och-home-stats-composer {
+      align-items: flex-end !important;
+      justify-content: center !important;
+      padding-bottom: 16px !important;
+    }
+    [data-och-home-stats-draft="true"] > form[data-prompt-history-search-owner="true"] {
+      margin-top: auto !important;
+    }
+    [data-och-home-stats-draft="true"] form[data-prompt-history-search-owner="true"] > .chat-input-column.mb-7.text-center {
+      display: none !important;
+    }
+    [data-och-home-stats-draft="true"] form[data-prompt-history-search-owner="true"] > .chat-input-column.relative.overflow-visible > div:first-child:not([data-dictation-host]) {
+      display: none !important;
+    }
+  `;
+
+  const fmtMoney = (n) => {
+    if (!Number.isFinite(n)) return '—';
+    if (n === 0) return '$0.00';
+    if (n >= 100) return '$' + n.toFixed(0);
+    if (n >= 1) return '$' + n.toFixed(2);
+    if (n >= 0.01) return '$' + n.toFixed(3);
+    return '$' + n.toFixed(4);
+  };
+  const fmtTokens = (n) => {
+    if (!Number.isFinite(n)) return '—';
+    if (n >= 1e9) return (n / 1e9).toFixed(1) + 'B';
+    if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+    return String(Math.round(n));
+  };
+  const fmtInt = (n) => Number.isFinite(n) ? Math.round(n).toLocaleString('en-US') : '—';
+  const fmtMs = (ms) => {
+    if (!Number.isFinite(ms) || ms <= 0) return '—';
+    if (ms < 1000) return Math.round(ms) + 'ms';
+    const s = ms / 1000;
+    if (s < 10) return s.toFixed(1) + 's';
+    if (s < 60) return Math.round(s) + 's';
+    const m = Math.floor(s / 60);
+    return m + 'm ' + Math.round(s % 60) + 's';
+  };
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function isVisible(el) {
+    if (!el || !el.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+    // A draft that is being dismissed stays in the DOM with opacity 0.
+    for (let node = el; node && node !== document.body; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+    }
+    return true;
+  }
+
+  function findDraftHeading(main) {
+    const nodes = [...main.querySelectorAll('h1,h2,h3,[class*="text-2xl"],[class*="text-3xl"]')];
+    let fallback = null;
+    for (const el of nodes) {
+      if (!isVisible(el)) continue;
+      const text = (el.textContent || '').trim();
+      if (!text || text.length < 8 || text.length > 180) continue;
+      const r = el.getBoundingClientRect();
+      if (r.top < 60 || r.width < 160) continue;
+      const style = getComputedStyle(el);
+      const size = parseFloat(style.fontSize || '0');
+      // The app's draft column has a stable class; trust it regardless of locale.
+      if (el.closest('.oc-draft-center')) return { el, confident: true };
+      if (TITLE_RE.test(text)) return { el, confident: true };
+      if (!fallback && size >= 24 && r.left > window.innerWidth * 0.15 && r.right < window.innerWidth * 0.85) {
+        fallback = { el, confident: false };
+      }
+    }
+    return fallback;
+  }
+
+  function lowestCommonAncestor(a, b) {
+    const seen = new Set();
+    for (let node = a; node; node = node.parentElement) seen.add(node);
+    for (let node = b; node; node = node.parentElement) {
+      if (seen.has(node)) return node;
+    }
+    return null;
+  }
+
+  function ensureLayoutStyle() {
+    if (document.getElementById(LAYOUT_STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = LAYOUT_STYLE_ID;
+    style.textContent = LAYOUT_CSS;
+    document.head.appendChild(style);
+  }
+
+  function clearDesktopLayout() {
+    if (layoutRoot) layoutRoot.removeAttribute('data-och-home-stats-draft');
+    if (composerWrap) composerWrap.classList.remove('och-home-stats-composer');
+    layoutRoot = null;
+    composerWrap = null;
+  }
+
+  function findMountPoint() {
+    const inputs = [...document.querySelectorAll('[data-chat-input="true"]')];
+    const input =
+      inputs.find((el) => !el.closest('[data-chat-column="pinned"]') && isVisible(el)) ||
+      inputs.find((el) => !el.closest('[data-chat-column="pinned"]')) ||
+      inputs[0];
+    if (!input) return null;
+    const main = input.closest('main') || document.body;
+    const form = input.closest('form');
+
+    // Compact drafts (mini chat / mobile / VS Code) put the heading in
+    // .oc-draft-center. Desktop drafts put it in the composer form instead
+    // (.chat-input-column > h1), with no .oc-draft-center at all.
+    let heading = null;
+    let confident = false;
+    let desktop = false;
+    const draftCenter = [...main.querySelectorAll('.oc-draft-center')].find(isVisible) || null;
+    if (draftCenter) {
+      heading = [...draftCenter.querySelectorAll('h1,h2,h3')].find(isVisible) || null;
+      confident = !!heading;
+    }
+    if (!heading && form) {
+      // The desktop draft heading is hidden by our layout CSS, so presence in
+      // the form is the marker, not visibility.
+      const formHeading = form.querySelector('h1');
+      if (formHeading) {
+        heading = formHeading;
+        confident = true;
+        desktop = true;
+      }
+    }
+    if (!heading) {
+      if (main.querySelector('[data-message-id]')) return null;
+      const found = findDraftHeading(main);
+      heading = found?.el || null;
+      confident = !!found?.confident;
+    }
+    // A fallback heading in a conversation is not a draft screen.
+    if (heading && !confident && main.querySelector('[data-message-id]')) return null;
+
+    if (desktop) {
+      const bound = input.closest('[data-composer-bound]');
+      if (!bound || !isVisible(bound)) return null;
+      return { mode: 'desktop', container: bound, before: bound.firstChild, form };
+    }
+
+    // Prefer the heading's own column (the app's .oc-draft-center): it is the
+    // scrollable centre of the empty screen. Fall back to the common ancestor
+    // of the composer and the heading.
+    let container = null;
+    if (heading && heading.parentElement) {
+      const parent = heading.parentElement;
+      if (parent.getBoundingClientRect().width >= 560) container = parent;
+    }
+    if (!container) {
+      container = heading ? lowestCommonAncestor(input, heading) : input;
+      while (container && container !== main && container.getBoundingClientRect().width < 560) {
+        container = container.parentElement;
+      }
+    }
+    if (!container || container === document.body) container = main;
+
+    let anchor = heading || input;
+    while (anchor && anchor.parentElement && anchor.parentElement !== container) {
+      anchor = anchor.parentElement;
+    }
+    if (!anchor || anchor.parentElement !== container) return null;
+    return { mode: 'compact', before: anchor, container };
+  }
+
+  // Same gear as the chat turn-stats settings, so the two panels read alike.
+  const GEAR_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z"/><path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>`;
+
+  // Theme variables are inherited from the app into the shadow root, so a
+  // live theme switch needs no re-render here. Only fallbacks live in CSS.
+  const STYLE = `
+    :host { display: block; width: 100%; max-width: 860px; align-self: stretch; margin: 0 auto 30px; color: var(--foreground, #e9e7de); font-family: var(--font-sans, system-ui, sans-serif); }
+    * { box-sizing: border-box; }
+    .wrap { display: flex; flex-direction: column; gap: 8px; position: relative; }
+    .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .cards.single { grid-template-columns: minmax(0, 1fr); }
+    .cards.empty { display: none; }
+    @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }
+    .stats-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .stats-kicker { font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted-foreground, #9a988f); font-weight: 700; }
+    .stats-settings { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--border, var(--edge, #3a3a34)); border-radius: 8px; background: var(--surface-elevated, #24241f); color: var(--foreground, #e9e7de); font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .01em; cursor: pointer; }
+    .stats-settings:hover { border-color: color-mix(in srgb, var(--foreground, #e9e7de) 22%, var(--border, var(--edge, #3a3a34))); background: color-mix(in srgb, var(--surface-elevated, #24241f) 82%, var(--foreground, #e9e7de)); }
+    .stats-settings svg { width: 14px; height: 14px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+    .settings-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; width: 238px; padding: 10px 12px; border: 1px solid var(--border, var(--edge, #3a3a34)); border-radius: 10px; background: var(--surface-elevated, #24241f); box-shadow: 0 14px 34px rgba(0,0,0,.35); }
+    .settings-pop[hidden] { display: none; }
+    .settings-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 700; }
+    .settings-title button { width: 20px; height: 20px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground, #9a988f); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; }
+    .settings-title button:hover { background: color-mix(in srgb, var(--foreground, #e9e7de) 8%, transparent); color: var(--foreground, #e9e7de); }
+    .set-opt { display: flex; align-items: center; gap: 7px; padding: 3px 0; font-size: 12px; color: var(--foreground, #e9e7de); cursor: pointer; }
+    .set-opt input { accent-color: var(--chart-1, #7fb7d9); }
+    .card { min-width: 0; border: 1px solid var(--border, var(--edge, #3a3a34)); background: var(--surface-elevated, #24241f); border-radius: calc(var(--radius, 8px) + 2px); padding: 12px 14px; }
+    .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .label { font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted-foreground, #9a988f); font-weight: 600; }
+    .sub { font-size: 11px; color: var(--muted-foreground, #9a988f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .big { font-size: 26px; line-height: 1.05; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+    .big small { font-size: 12px; font-weight: 500; color: var(--muted-foreground, #9a988f); letter-spacing: 0; margin-left: 4px; }
+    .metrics { display: flex; gap: 14px; margin-top: 8px; flex-wrap: wrap; }
+    .cost-card { display: flex; gap: 16px; align-items: stretch; }
+    .cost-main { flex: 1 1 auto; min-width: 0; }
+    .cost-total { flex: 0 0 auto; min-width: 126px; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; text-align: right; border-left: 1px solid var(--border, var(--edge, #3a3a34)); padding-left: 14px; }
+    .total-cost { font-size: 22px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+    .total-label { margin-top: 1px; font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted-foreground, #9a988f); font-weight: 600; }
+    .total-value { margin-top: 6px; font-size: 30px; font-weight: 650; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+    .total-unit { margin-top: 2px; font-size: 10px; color: var(--muted-foreground, #9a988f); }
+    @media (max-width: 720px) {
+      .cost-card { flex-direction: column; }
+      .cost-total { border-left: 0; border-top: 1px solid var(--border, var(--edge, #3a3a34)); padding-left: 0; padding-top: 10px; align-items: flex-start; text-align: left; }
+    }
+    .metric { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .metric .k { font-size: 10px; color: var(--muted-foreground, #9a988f); }
+    .metric .v { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .timing { display: flex; gap: 12px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--border, var(--edge, #3a3a34)); }
+    .timing .metric .v { color: var(--surface-elevated-foreground, #e9e7de); }
+    .heat { display: flex; flex-direction: column; gap: 4px; }
+    .months { display: grid; grid-template-columns: repeat(26, minmax(0, 1fr)); gap: 2px; font-size: 8px; color: var(--muted-foreground, #9a988f); margin-left: 13px; height: 11px; }
+    .months span { overflow: visible; white-space: nowrap; }
+    .gridrow { display: flex; gap: 2px; align-items: flex-start; }
+    .daylabels { display: flex; flex-direction: column; gap: 2px; width: 11px; flex: 0 0 11px; }
+    .daylabels span { height: 7px; line-height: 7px; font-size: 7px; color: var(--muted-foreground, #9a988f); }
+    .grid { flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-template-columns: repeat(26, minmax(0, 1fr)); grid-template-rows: repeat(7, auto); gap: 2px; }
+    .cell { width: 100%; aspect-ratio: 1; border-radius: 2px; background: color-mix(in srgb, var(--border, var(--edge, #3a3a34)) 55%, transparent); }
+    .cell[data-l="1"] { background: color-mix(in srgb, var(--chart-1, #7fb7d9) 22%, transparent); }
+    .cell[data-l="2"] { background: color-mix(in srgb, var(--chart-1, #7fb7d9) 40%, transparent); }
+    .cell[data-l="3"] { background: color-mix(in srgb, var(--chart-1, #7fb7d9) 62%, transparent); }
+    .cell[data-l="4"] { background: color-mix(in srgb, var(--chart-1, #7fb7d9) 82%, transparent); }
+    .cell[data-l="5"] { background: var(--chart-1, #7fb7d9); }
+    .legend { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 9px; color: var(--muted-foreground, #9a988f); margin-top: 5px; }
+    .legend .cell { width: 7px; height: 7px; }
+    .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 10px; color: var(--muted-foreground, #9a988f); padding: 0 2px; }
+    .foot button { appearance: none; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+    .foot button:hover { background: color-mix(in srgb, var(--foreground, #e9e7de) 8%, transparent); color: var(--foreground, #e9e7de); }
+    .empty { font-size: 11px; color: var(--muted-foreground, #9a988f); }
+  `;
+
+  function level(calls, max) {
+    if (!calls || !max) return 0;
+    const ratio = calls / max;
+    if (ratio >= 0.85) return 5;
+    if (ratio >= 0.6) return 4;
+    if (ratio >= 0.38) return 3;
+    if (ratio >= 0.18) return 2;
+    return 1;
+  }
+
+  function heatmap(data) {
+    const days = data.days || [];
+    const byKey = new Map(days.map((d) => [d.date, d]));
+    const max = Math.max(0, ...days.map((d) => d.calls));
+    // End on the current week's Sunday so columns are full weeks.
+    const end = new Date();
+    end.setHours(0, 0, 0, 0);
+    end.setDate(end.getDate() + (7 - ((end.getDay() + 6) % 7)) - 1);
+    const weeks = 26;
+    const start = new Date(end);
+    start.setDate(start.getDate() - weeks * 7 + 1);
+    const cells = [];
+    const monthLabels = [];
+    let lastMonth = -1;
+    for (let w = 0; w < weeks; w += 1) {
+      const col = [];
+      for (let d = 0; d < 7; d += 1) {
+        const date = new Date(start);
+        date.setDate(date.getDate() + w * 7 + d);
+        const key = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+        const item = byKey.get(key);
+        col.push({ key, item, level: level(item ? item.calls : 0, max) });
+        if (d === 0 && date.getMonth() !== lastMonth && w < weeks - 1) {
+          lastMonth = date.getMonth();
+          monthLabels.push({ col: w, text: date.toLocaleString('en-US', { month: 'short' }) });
+        }
+      }
+      cells.push(col);
+    }
+    const months = monthLabels.map((m) => `<span style="grid-column:${m.col + 1}">${m.text}</span>`).join('');
+    const columns = cells.map((col) => col.map((c) => {
+      const d = c.item;
+      const title = d
+        ? `${c.key} · ${fmtInt(d.calls)} steps · ${fmtMoney(d.cost)} · TTFT ${fmtMs(d.ttftMs)} · ${d.tokPerSec ?? '—'} tok/s`
+        : `${c.key} · no activity`;
+      return `<div class="cell" data-l="${c.level}" title="${esc(title)}"></div>`;
+    }).join('')).join('');
+    return `
+      <div class="months">${months}</div>
+      <div class="gridrow">
+        <div class="daylabels"><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span>Sun</span></div>
+        <div class="grid">${columns}</div>
+      </div>
+    `;
+  }
+
+  function render() {
+    if (!shadow) return;
+    if (!data || !data.ok) {
+      shadow.innerHTML = `<style>${STYLE}</style><div class="wrap"><div class="foot"><span>${data && data.error ? 'stats: ' + esc(data.error) : 'stats unavailable'}</span><button type="button" data-refresh>retry</button></div></div>`;
+      shadow.querySelector('[data-refresh]')?.addEventListener('click', () => load(true));
+      return;
+    }
+    const t = data.today;
+    const d7 = data.d7;
+    const d30 = data.d30;
+    const cacheShare = d30.input + d30.cacheRead > 0 ? Math.round((d30.cacheRead / (d30.input + d30.cacheRead)) * 100) : null;
+    const ago = Math.max(0, Math.round((Date.now() - data.generatedAt) / 1000));
+    const agoText = ago < 60 ? 'just now' : `${Math.round(ago / 60)}m ago`;
+    const timings = d7;
+    const all = data.all || d30;
+    const allTokens = all.input + all.output + all.reasoning + all.cacheRead + (all.cacheWrite || 0);
+    const allTitle = `input ${fmtTokens(all.input)} · output ${fmtTokens(all.output)} · reasoning ${fmtTokens(all.reasoning)} · cache read ${fmtTokens(all.cacheRead)} · cache write ${fmtTokens(all.cacheWrite || 0)}`;
+    const showCost = homeSettings.cost !== false;
+    const showAll = homeSettings.allTime !== false;
+    const showTimings = homeSettings.timings !== false;
+    const showActivity = homeSettings.activity !== false;
+    const cardCount = (showCost ? 1 : 0) + (showActivity ? 1 : 0);
+    const cardsClass = cardCount === 1 ? ' single' : cardCount === 0 ? ' empty' : '';
+    const option = (key, label) =>
+      `<label class="set-opt"><input type="checkbox" data-opt="${key}" ${homeSettings[key] !== false ? 'checked' : ''}><span>${label}</span></label>`;
+    shadow.innerHTML = `
+      <style>${STYLE}</style>
+      <div class="wrap">
+        <div class="stats-head">
+          <span class="stats-kicker">Session stats</span>
+          <button type="button" class="stats-settings" data-settings aria-expanded="${settingsOpen}">${GEAR_SVG}<span>Settings</span></button>
+          <div class="settings-pop" data-settings-pop ${settingsOpen ? '' : 'hidden'}>
+            <div class="settings-title"><span>Home stats</span><button type="button" data-settings-close aria-label="Close">×</button></div>
+            ${option('cost', 'Cost card')}
+            ${option('allTime', 'All-time block')}
+            ${option('timings', 'TTFT / speed / step')}
+            ${option('activity', 'Activity heatmap')}
+          </div>
+        </div>
+        <div class="cards${cardsClass}">
+          ${showCost ? `
+          <div class="card cost-card">
+            <div class="cost-main">
+              <div class="head"><span class="label">Cost</span><span class="sub">today</span></div>
+              <div class="big">${fmtMoney(t.cost)}<small>${fmtInt(t.calls)} steps</small></div>
+              <div class="metrics">
+                <div class="metric"><span class="k">7 days</span><span class="v">${fmtMoney(d7.cost)}</span></div>
+                <div class="metric"><span class="k">30 days</span><span class="v">${fmtMoney(d30.cost)}</span></div>
+                <div class="metric"><span class="k">cache hit</span><span class="v">${cacheShare === null ? '—' : cacheShare + '%'}</span></div>
+              </div>
+              ${showTimings ? `<div class="timing">
+                <div class="metric"><span class="k">TTFT · 7d</span><span class="v">${fmtMs(timings.ttftMs)}</span></div>
+                <div class="metric"><span class="k">speed</span><span class="v">${timings.tokPerSec ?? '—'} tok/s</span></div>
+                <div class="metric"><span class="k">step</span><span class="v">${fmtMs(timings.stepMs)}</span></div>
+              </div>` : ''}
+            </div>
+            ${showAll ? `<div class="cost-total" title="${esc(allTitle)}">
+              <span class="total-cost">${fmtMoney(all.cost)}</span>
+              <span class="total-label">all time</span>
+              <span class="total-value">${fmtTokens(allTokens)}</span>
+              <span class="total-unit">tokens</span>
+            </div>` : ''}
+          </div>` : ''}
+          ${showActivity ? `
+          <div class="card">
+            <div class="head"><span class="label">Activity</span><span class="sub">${fmtInt(data.activeDays)} active · ${data.streak}d streak</span></div>
+            <div class="heat">${heatmap(data)}</div>
+            <div class="legend"><span>less</span><span class="cell" data-l="0"></span><span class="cell" data-l="1"></span><span class="cell" data-l="2"></span><span class="cell" data-l="3"></span><span class="cell" data-l="5"></span><span>more</span></div>
+          </div>` : ''}
+        </div>
+        ${cardCount === 0 ? '<div class="empty">All cards are hidden. Open Settings to turn them back on.</div>' : ''}
+        <div class="foot"><span>${fmtInt(d30.calls)} steps · ${fmtTokens(d30.output + d30.reasoning)} generated · all projects</span><span>updated ${agoText} <button type="button" data-refresh>refresh</button></span></div>
+      </div>
+    `;
+    shadow.querySelector('[data-refresh]')?.addEventListener('click', () => load(true));
+    const settingsButton = shadow.querySelector('[data-settings]');
+    const settingsPop = shadow.querySelector('[data-settings-pop]');
+    settingsButton?.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      settingsOpen = !settingsOpen;
+      if (settingsPop) settingsPop.hidden = !settingsOpen;
+      settingsButton.setAttribute('aria-expanded', String(settingsOpen));
+    });
+    shadow.querySelector('[data-settings-close]')?.addEventListener('click', (event) => {
+      event.preventDefault();
+      settingsOpen = false;
+      render();
+    });
+    shadow.querySelectorAll('[data-opt]').forEach((input) => {
+      input.addEventListener('change', () => {
+        homeSettings[input.getAttribute('data-opt')] = input.checked;
+        saveHomeSettings();
+        settingsOpen = true;
+        render();
+      });
+    });
+  }
+
+  async function load(force) {
+    if (loading) return;
+    if (!force && data && Date.now() - fetchedAt < REFRESH_MS) return;
+    loading = true;
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      const res = await fetch(ENDPOINT + '?t=' + Date.now(), { signal: controller.signal, cache: 'no-store' });
+      clearTimeout(timeout);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      data = await res.json();
+      fetchedAt = Date.now();
+      render();
+    } catch (error) {
+      if (!data) {
+        data = { ok: false, error: 'service offline' };
+        render();
+      }
+    } finally {
+      loading = false;
+    }
+  }
+
+  function ensure() {
+    // Already mounted on a visible draft: the common case while typing in the
+    // composer. Avoid rescanning the whole main area on every mutation.
+    if (host && host.isConnected) {
+      const currentDraft = host.closest('.oc-draft-center');
+      if (currentDraft && isVisible(currentDraft)) return;
+      const bound = host.closest('[data-composer-bound]');
+      if (bound && bound.getAttribute('data-och-home-stats-draft') === 'true' && isVisible(bound)) {
+        const form = bound.querySelector('form[data-prompt-history-search-owner]');
+        if (form && form.querySelector('h1')) return;
+      }
+    }
+    const point = findMountPoint();
+    if (!point) {
+      clearDesktopLayout();
+      if (host) host.remove();
+      window.__ochHomeStats = { mounted: false, at: Date.now() };
+      return;
+    }
+    if (
+      point.mode !== 'desktop' &&
+      host &&
+      host.isConnected &&
+      host.parentElement === point.container &&
+      host.nextSibling === point.before
+    ) {
+      return;
+    }
+    if (!host) {
+      host = document.createElement('div');
+      host.id = HOST_ID;
+      shadow = host.attachShadow({ mode: 'open' });
+    }
+    if (point.mode === 'desktop') {
+      ensureLayoutStyle();
+      clearDesktopLayout();
+      layoutRoot = point.container;
+      layoutRoot.setAttribute('data-och-home-stats-draft', 'true');
+      if (point.form) {
+        let wrap = point.form;
+        while (wrap.parentElement && wrap.parentElement !== point.container) wrap = wrap.parentElement;
+        if (wrap && wrap !== point.container && wrap !== point.form) {
+          wrap.classList.add('och-home-stats-composer');
+          composerWrap = wrap;
+        }
+      }
+      point.container.insertBefore(host, point.before || null);
+    } else {
+      clearDesktopLayout();
+      point.container.insertBefore(host, point.before);
+    }
+    window.__ochHomeStats = { mounted: true, mode: point.mode, at: Date.now() };
+    render();
+    load(false);
+  }
+
+  let queued = false;
+  function schedule() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      ensure();
+    });
+  }
+
+  function boot() {
+    ensure();
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (host && (m.target === host || host.contains(m.target))) continue;
+        schedule();
+        return;
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    // The app dispatches this when Ctrl+N / New Session opens the draft.
+    window.addEventListener('openchamber:open-draft-session', () => {
+      schedule();
+      load(true);
+    });
+    window.addEventListener('focus', () => load(true));
+    timer = setInterval(() => {
+      if (!host || !host.isConnected) schedule();
+      else if (document.visibilityState === 'visible') load(false);
+    }, 5000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        schedule();
+        load(true);
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
+  else boot();
+})();
