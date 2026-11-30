@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Home stats demo</title>
+<style>
+  :root {
+    --surface-background: #1a1a17;
+    --surface-muted: #20201c;
+    --surface-elevated: #262621;
+    --surface-foreground: #e9e7de;
+    --surface-elevated-foreground: #e9e7de;
+    --foreground: #e9e7de;
+    --muted-foreground: #9b998f;
+    --edge: #3b3b34;
+    --chart-1: #7fb7d9;
+    --chart-2: #c7a76b;
+    --status-success: #7ec699;
+    --status-warning: #d8b45a;
+    --radius: 10px;
+    --font-sans: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--surface-background); color: var(--surface-foreground); font-family: var(--font-sans); }
+  .shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); height: 100%; }
+  .sidebar { border-right: 1px solid var(--edge); padding: 16px 12px; background: #171714; }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted-foreground); margin-bottom: 18px; }
+  .dot { width: 18px; height: 18px; border-radius: 5px; background: linear-gradient(135deg, #d86b9a, #8f4fd1); }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav div { padding: 7px 9px; border-radius: 7px; font-size: 12.5px; color: #c9c7bd; }
+  .nav div.active { background: #2a2a24; color: #f2f0e7; }
+  .main { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; min-width: 0; }
+  .center { width: 100%; max-width: 860px; display: flex; flex-direction: column; }
+  h1 { font-size: 34px; line-height: 1.12; letter-spacing: -.03em; font-weight: 650; text-align: center; margin: 0 0 24px; }
+  .projectrow { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted-foreground); margin-bottom: 8px; padding: 0 4px; }
+  .project { display: flex; align-items: center; gap: 6px; color: #d7d4ca; }
+  .project .pdot { width: 14px; height: 14px; border-radius: 4px; background: #c46b9e; }
+  .composer { border: 1px solid var(--edge); background: var(--surface-elevated); border-radius: 14px; padding: 12px 12px 8px; min-height: 108px; display: flex; flex-direction: column; justify-content: space-between; }
+  .placeholder { color: #7e7d74; font-size: 14px; padding: 4px 2px; }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+  .lefttools { display: flex; gap: 10px; color: #a09e94; font-size: 16px; }
+  .auto { display: flex; align-items: center; gap: 5px; font-size: 12px; color: #d7d4ca; border: 1px solid var(--edge); padding: 4px 8px; border-radius: 7px; }
+  .send { width: 26px; height: 26px; border-radius: 50%; background: #3a3a32; color: #d7d4ca; display: grid; place-items: center; font-size: 13px; }
+  .suggestions { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; margin-top: 18px; font-size: 12px; color: #8f8d84; }
+  .suggestions span { display: flex; align-items: center; gap: 5px; }
+  .hint { margin-top: 22px; font-size: 11px; color: #6f6e66; text-align: center; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><span class="dot"></span> OpenChamber</div>
+    <div class="nav">
+      <div class="active">New session</div>
+      <div>oCh customize</div>
+      <div>MCP cleanup</div>
+      <div>Bundle rebuild</div>
+    </div>
+  </aside>
+  <main class="main">
+    <div class="center">
+      <h1>What are we working on in persnl?</h1>
+      <div class="projectrow"><span class="project"><span class="pdot"></span> persnl ⌄</span><span>Session / Lead</span></div>
+      <div class="composer">
+        <div class="placeholder" data-chat-input="true" contenteditable="true">Plan, build, or ask. @ to mention, $ for skills, / for commands</div>
+        <div class="toolbar">
+          <div class="lefttools"><span>⊕</span><span>◈</span><span>⚙</span></div>
+          <div class="auto">⬡ Auto <span class="send">↑</span></div>
+        </div>
+      </div>
+      <div class="suggestions">
+        <span>◷ Explore the codebase</span><span>⚙ Debug an issue</span><span>◷ Review my changes</span><span>▣ Start feature planning</span>
+      </div>
+      <div class="hint">Demo of the home widget · real data from opencode.db</div>
+    </div>
+  </main>
+</div>
+<script src="/home-stats.js"></script>
+</body>
+</html>
