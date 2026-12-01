@@ -426,11 +426,11 @@
     }
     .heat-scroll.dragging { cursor: grabbing; user-select: none; }
     .heat-scroll::-webkit-scrollbar { display: none; }
-    .months { display: grid; grid-template-columns: repeat(52, 12px); gap: 2px; font-size: 8px; color: var(--muted-foreground, #9a988f); height: 11px; margin-bottom: 4px; }
+    .months { display: grid; grid-template-columns: repeat(52, var(--och-heat-cell, 12px)); gap: 2px; font-size: 8px; color: var(--muted-foreground, #9a988f); height: 11px; margin-bottom: 4px; }
     .months span { overflow: visible; white-space: nowrap; }
-    .daylabels { display: grid; grid-template-rows: repeat(7, 12px); gap: 2px; width: 11px; flex: 0 0 11px; margin-top: 15px; }
+    .daylabels { display: grid; grid-template-rows: repeat(7, var(--och-heat-cell, 12px)); gap: 2px; width: 11px; flex: 0 0 11px; margin-top: 15px; }
     .daylabels span { display: flex; align-items: center; justify-content: flex-end; font-size: 7px; line-height: 1; color: var(--muted-foreground, #9a988f); }
-    .grid { display: grid; grid-auto-flow: column; grid-template-columns: repeat(52, 12px); grid-template-rows: repeat(7, 12px); gap: 2px; }
+    .grid { display: grid; grid-auto-flow: column; grid-template-columns: repeat(52, var(--och-heat-cell, 12px)); grid-template-rows: repeat(7, var(--och-heat-cell, 12px)); gap: 2px; }
     .cell { width: 100%; aspect-ratio: 1; border-radius: 2px; background: color-mix(in srgb, var(--border, var(--edge, #3a3a34)) 55%, transparent); }
     .cell[data-l="1"] { background: color-mix(in srgb, var(--chart-1, #7fb7d9) 22%, transparent); }
     .cell[data-l="2"] { background: color-mix(in srgb, var(--chart-1, #7fb7d9) 40%, transparent); }
@@ -598,6 +598,10 @@
     if (shadow.host) {
       const height = Math.max(0, Math.min(480, Math.round(Number(homeSettings.minHeight) || 0)));
       shadow.host.style.setProperty('--och-home-min-height', height ? `${height}px` : '0px');
+      // A taller card gives the day squares more room: seven rows plus the
+      // month row, legend and padding have to fit inside it.
+      const cell = height ? Math.max(12, Math.min(56, Math.floor((height - 100) / 7))) : 12;
+      shadow.host.style.setProperty('--och-heat-cell', `${cell}px`);
     }
     if (!data || !data.ok) {
       shadow.innerHTML = `<style>${STYLE}</style><div class="wrap"><div class="foot"><span>${data && data.error ? 'stats: ' + esc(data.error) : 'stats unavailable'}</span><button type="button" data-refresh>retry</button></div></div>`;
