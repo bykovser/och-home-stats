@@ -340,6 +340,17 @@
       border-style: dashed;
       opacity: .8;
     }
+    .och-img-thumb[data-och-img-state="pending"] {
+      border-style: dashed;
+      opacity: .7;
+      cursor: progress;
+    }
+    .och-img-thumb[data-och-img-state="pending"]::after {
+      content: "img";
+      font-size: 9px;
+      letter-spacing: .04em;
+      color: var(--muted-foreground, #9a988f);
+    }
     .och-img-thumb[data-och-img-failed="1"] img { display: none; }
     .och-img-fail {
       padding: 0 4px;
@@ -1759,6 +1770,13 @@
   function applyImageUrl(img, url) {
     if (!img.isConnected || img.getAttribute('data-och-image-url') === url) return;
     img.setAttribute('data-och-image-url', url);
+    const thumb = img.closest('.och-img-thumb');
+    if (thumb) {
+      thumb.setAttribute('data-och-img-state', 'ready');
+      thumb.removeAttribute('data-och-img-failed');
+      const note = thumb.querySelector('.och-img-fail');
+      if (note) note.remove();
+    }
     img.src = url;
   }
 
@@ -1767,6 +1785,7 @@
     if (!thumb) return;
     const reason = error ? String(error.message || error) : 'preview failed';
     thumb.setAttribute('data-och-img-failed', '1');
+    thumb.setAttribute('data-och-img-state', 'failed');
     if (error) thumb.setAttribute('data-och-img-error', reason);
     const path = thumb.getAttribute('data-och-image-abs') || '';
     thumb.title = `No preview: ${reason}${path ? `\n${path}` : ''}`;
@@ -1880,6 +1899,7 @@
     thumb.className = 'och-img-thumb';
     thumb.setAttribute('data-och-image-toggle', '1');
     thumb.setAttribute('data-och-image-abs', path);
+    thumb.setAttribute('data-och-img-state', 'pending');
     thumb.setAttribute('tabindex', '0');
     thumb.setAttribute('aria-label', 'Preview image');
     thumb.setAttribute('aria-expanded', 'false');
@@ -1978,7 +1998,9 @@
     const path =
       directPath ||
       parseImagePath(info.descSpan.getAttribute('title')) ||
-      parseImagePath(info.descSpan.textContent);
+      parseImagePath(info.descSpan.textContent) ||
+      parseImagePath(row.getAttribute('title')) ||
+      parseImagePath(row.textContent);
     if (!path) {
       clearImageRow(row);
       return;
@@ -1993,7 +2015,7 @@
       id = `och-image-${++imageSeq}`;
       row.setAttribute('data-och-image-id', id);
     }
-    let thumb = [...info.descCol.querySelectorAll('.och-img-thumb')].find(
+    let thumb = [...row.querySelectorAll('.och-img-thumb')].find(
       (node) => node.closest(TOOL_ANY_SELECTOR) === row,
     );
     let panel = document.querySelector(`[data-och-image-panel="${id}"]`);
@@ -2009,17 +2031,16 @@
       row.setAttribute('data-och-image-path', path);
       row.setAttribute('data-och-image-abs', absolute);
     }
-    const host =
-      info.descSpan.tagName === 'SPAN'
-        ? info.descSpan.parentElement || info.descSpan
-        : info.descSpan;
-    if (thumb && thumb.parentElement !== host) {
+    // The description span sits in a truncating flex row, so a thumbnail
+    // appended next to the text can be clipped or squeezed to nothing. Append
+    // it to the row itself: flex gives it its own 64x36 slot.
+    if (thumb && thumb.parentElement !== row) {
       thumb.remove();
       thumb = null;
     }
     if (!thumb) {
       thumb = createImageThumb(absolute);
-      host.append(thumb);
+      row.append(thumb);
       ensureImageObserver();
       if (imageObserver) imageObserver.observe(thumb);
     } else if (thumb.getAttribute('data-och-image-abs') !== absolute) {
@@ -2027,6 +2048,7 @@
       thumb.removeAttribute('data-och-img-failed');
       thumb.removeAttribute('data-och-img-error');
       thumb.removeAttribute('title');
+      thumb.setAttribute('data-och-img-state', 'pending');
       thumb.querySelector('.och-img-fail')?.remove();
       const img = thumb.querySelector('img');
       if (img) {
