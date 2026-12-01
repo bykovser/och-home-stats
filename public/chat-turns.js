@@ -112,7 +112,8 @@
       font-variant-numeric: tabular-nums;
       color: var(--tools-title, var(--muted-foreground));
     }
-    .${SPAN_CLASS} > span { display: inline; }
+    .${SPAN_CLASS} > span { display: inline-block; vertical-align: middle; line-height: 1.35; }
+    .${SPAN_CLASS} > .och-sep { margin: 0 4px; }
     .${SPAN_CLASS} .och-time { font-size: var(--och-turn-time, 17px); font-weight: 600; }
     .${SPAN_CLASS} .och-add { color: var(--status-success, #22c55e); }
     .${SPAN_CLASS} .och-del,
@@ -852,7 +853,12 @@
     if (parts.length === 0) parts.push(segment('Activity'));
 
     parts.forEach((part, index) => {
-      if (index > 0) span.append(' · ');
+      if (index > 0) {
+        const sep = document.createElement('span');
+        sep.className = 'och-sep';
+        sep.textContent = '·';
+        span.append(sep);
+      }
       span.append(part);
     });
     span.title = tooltip(stats);
