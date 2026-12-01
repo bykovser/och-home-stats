@@ -1,4 +1,4 @@
-﻿// Collapse the chat activity of one turn into one stats line.
+// Collapse the chat activity of one turn into one stats line.
 //
 // OpenChamber already folds a turn's activity when Settings > Chat > Activity
 // is "Collapsed". This script only enriches that native fold row:
@@ -955,6 +955,10 @@
   // lazy: no image bytes are fetched until a thumbnail is visible or opened.
 
   const TOOL_ROW_SELECTOR = '[class~="group/tool"][role="button"]';
+  // Subagent chats render tool calls as inline compact rows without a button,
+  // so image previews look at every tool row while shell handling stays on the
+  // clickable ones.
+  const TOOL_ANY_SELECTOR = '[class~="group/tool"]';
   const IMAGE_EXT_RE = /\.(?:jpe?g|png|webp|gif|avif|bmp)$/i;
   const IMAGE_PATH_RE = /((?:[A-Za-z]:[\\/]|\\\\|\/)?[^\r\n<>"|?*]*?\.(?:jpe?g|png|webp|gif|avif|bmp))(?=$|[\s)\]}"'`,;])/i;
   const IMAGE_CACHE_LIMIT = 40;
@@ -1369,7 +1373,7 @@
         span !== titleElement &&
         plainText(span.textContent) !== title &&
         !isDuration(plainText(span.textContent)) &&
-        span.closest(TOOL_ROW_SELECTOR) === row,
+        span.closest(TOOL_ANY_SELECTOR) === row,
     );
     let descSpan =
       markedDesc ||
@@ -1382,7 +1386,7 @@
             !isOwnControl(span) &&
             !insideShellLine(span) &&
             span !== titleElement &&
-            span.closest(TOOL_ROW_SELECTOR) === row,
+            span.closest(TOOL_ANY_SELECTOR) === row,
         )
         .map((span) => ({ span, text: plainText(span.textContent) }))
         .filter((candidate) => candidate.text && candidate.text !== 'Shell' && !isDuration(candidate.text))
@@ -1394,13 +1398,13 @@
         (element) =>
           !isOwnControl(element) &&
           element !== titleElement &&
-          element.closest(TOOL_ROW_SELECTOR) === row &&
+          element.closest(TOOL_ANY_SELECTOR) === row &&
           parseImagePath(element.getAttribute('title')),
       );
       if (imageTitle) {
         descSpan = imageTitle;
       } else {
-        const textCandidates = [...row.querySelectorAll('div, span')]
+        const textCandidates = [...row.querySelectorAll('div, span, code, a, p')]
           .filter((element) => !isOwnControl(element) && element !== titleElement)
           .map((element) => ({
             element,
@@ -1414,6 +1418,9 @@
           .sort((left, right) => right.text.length - left.text.length);
         if (textCandidates[0]) descSpan = textCandidates[0].element;
       }
+      // Inline tool groups may keep the path outside div/span; the row itself
+      // is still a safe place for the thumbnail.
+      if (!descSpan) descSpan = row;
     }
     if (!descSpan) return null;
     return { title, titleSpan: titleElement, descSpan, descCol: descSpan.parentElement };
@@ -1963,10 +1970,10 @@
 
   function decorateImageRow(row, info) {
     const part = readReactPart(row);
-    const inputPath =
-      part && part.tool === 'read' && typeof part.state?.input?.path === 'string'
-        ? part.state.input.path.trim()
-        : '';
+    const input = part && part.tool === 'read' && part.state && part.state.input ? part.state.input : null;
+    const inputPath = input
+      ? String(input.path || input.filePath || input.file || '').trim()
+      : '';
     const directPath = parseImagePath(inputPath);
     const path =
       directPath ||
@@ -1987,7 +1994,7 @@
       row.setAttribute('data-och-image-id', id);
     }
     let thumb = [...info.descCol.querySelectorAll('.och-img-thumb')].find(
-      (node) => node.closest(TOOL_ROW_SELECTOR) === row,
+      (node) => node.closest(TOOL_ANY_SELECTOR) === row,
     );
     let panel = document.querySelector(`[data-och-image-panel="${id}"]`);
     if (row.getAttribute('data-och-image-path') !== path) {
@@ -2058,7 +2065,7 @@
       return;
     }
     lastToolScan = now;
-    const rows = document.querySelectorAll(TOOL_ROW_SELECTOR);
+    const rows = document.querySelectorAll(TOOL_ANY_SELECTOR);
     let index = 0;
     for (const row of rows) {
       index += 1;
@@ -2070,7 +2077,9 @@
           clearImageRow(row);
           continue;
         }
-        if (info.title === 'Shell') decorateShellRow(row, info);
+        // Shell rows in inline subagent groups are not interactive: leave the
+        // app's own summary alone there.
+        if (info.title === 'Shell' && row.getAttribute('role') === 'button') decorateShellRow(row, info);
         else clearShellRow(row);
         if (info.title === 'Read File') decorateImageRow(row, info);
         else clearImageRow(row);
@@ -2159,7 +2168,7 @@
       event.stopPropagation();
       if (selectionInside(imageToggle)) return;
       if (imageToggle.getAttribute('data-och-img-failed') === '1') return;
-      const row = imageToggle.closest(TOOL_ROW_SELECTOR);
+      const row = imageToggle.closest(TOOL_ANY_SELECTOR);
       if (row) setImageOpen(row, row.getAttribute('data-och-image-open') !== '1');
       return;
     }
@@ -2209,7 +2218,7 @@
     if (imageToggle) {
       event.preventDefault();
       event.stopPropagation();
-      const row = imageToggle.closest(TOOL_ROW_SELECTOR);
+      const row = imageToggle.closest(TOOL_ANY_SELECTOR);
       if (row) setImageOpen(row, row.getAttribute('data-och-image-open') !== '1');
       return;
     }
