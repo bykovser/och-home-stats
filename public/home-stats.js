@@ -151,12 +151,17 @@
     return formatMoney(n * rate, code);
   };
 
-  // Provider balance comes in its own currency (DeepSeek bills in CNY), so it
-  // is shown as returned rather than converted.
+  // The provider returns its own currency (DeepSeek bills in CNY); convert it
+  // through the USD-based table into the currency picked in Settings.
   const fmtBalance = (balance) => {
     if (!balance || !Number.isFinite(Number(balance.total))) return '—';
-    const code = String(balance.currency || 'CNY').toUpperCase();
-    return formatMoney(Number(balance.total), code);
+    const code = (homeSettings.currency || 'USD').toUpperCase();
+    const target = fxRate(code);
+    const source = fxRate(String(balance.currency || 'CNY').toUpperCase());
+    if (target === null || source === null) {
+      return formatMoney(Number(balance.total), String(balance.currency || 'CNY').toUpperCase());
+    }
+    return formatMoney((Number(balance.total) / source) * target, code);
   };
   const fmtTokens = (n) => {
     if (!Number.isFinite(n)) return '—';
@@ -667,7 +672,14 @@
                 <div class="metric" title="${tip.step}"><span class="k">step</span><span class="v">${fmtMs(timings.stepMs)}</span></div>
               </div>` : ''}
             </div>
-            ${showAll || showBalance ? `<div class="cost-total" title="${esc(showBalance ? `DeepSeek balance ${fmtBalance(data.balance)}` : allTitle)}">
+            ${showAll || showBalance ? `<div class="cost-total" title="${esc(
+              showBalance
+                ? `DeepSeek balance ${fmtBalance(data.balance)} (${formatMoney(
+                    Number(data.balance.total),
+                    String(data.balance.currency || 'CNY').toUpperCase(),
+                  )})`
+                : allTitle,
+            )}">
               ${showBalance ? `<span class="balance-cost">${fmtBalance(data.balance)}</span>
               <span class="balance-label">balance</span>` : ''}
               ${showBalance && showAll ? '<span class="side-sep"></span>' : ''}
