@@ -16,7 +16,9 @@
   const SPAN_CLASS = 'och-turn-stats';
   const ROW_SELECTOR = '[data-row-key^="fold:"]';
   const STATS_URL = '/home-stats-turns.json';
-  const REFRESH_MS = 2 * 60_000;
+  // The scheduled collector rewrites the snapshot every minute; polling at the
+  // same rate keeps tokens and steps close to live.
+  const REFRESH_MS = 60_000;
 
   const SETTINGS_KEY = 'och-turn-stats-settings-v2';
   const SHOW_FIELDS = [
@@ -751,7 +753,9 @@
   function tooltip(stats) {
     const tokens = stats.tokens || {};
     const lines = [
-      `Turn ${fmtDuration(stats.durationMs)} · ${plural(stats.steps, 'model step', 'model steps')}`,
+      stats.live
+        ? `Turn in progress · ${plural(stats.steps, 'model step', 'model steps')}`
+        : `Turn ${fmtDuration(stats.durationMs)} · ${plural(stats.steps, 'model step', 'model steps')}`,
       `Tokens: ${fmtCompact(tokens.generated)} generated (out ${fmtCompact(tokens.output)}, reasoning ${fmtCompact(tokens.reasoning)}) · ${fmtCompact(tokens.input)} input · ${fmtCompact(tokens.cacheRead)} cache read`,
       `Tokens all: ${fmtCompact(tokens.total)}`,
       `Tools: ${plural(stats.tools, 'call', 'calls')} · ${plural(stats.commands, 'command', 'commands')} · ${plural(stats.scripts, 'code run', 'code runs')} · ${plural(stats.web, 'web call', 'web calls')} · ${plural(stats.memory, 'memory call', 'memory calls')} · ${plural(stats.images, 'image', 'images')} · ${plural(stats.vision, 'image viewed', 'images viewed')} · ${plural(stats.reads, 'read', 'reads')} · ${plural(stats.searches, 'search', 'searches')}`,
@@ -769,9 +773,11 @@
     span.textContent = '';
     const parts = [];
     const show = settings.show;
-    if (show.duration) {
+    // A live turn's duration is frozen at snapshot time: the collector only
+    // rewrites the file every few minutes, so the number lies. Skip it until
+    // the turn is finished.
+    if (show.duration && !stats.live) {
       const duration = segment(fmtDuration(stats.durationMs), 'och-time');
-      if (stats.live) duration.classList.add('och-live');
       parts.push(duration);
     }
     const generated = Number(stats.tokens?.generated) || 0;
