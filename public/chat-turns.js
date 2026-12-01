@@ -25,8 +25,8 @@
     ['duration', 'Time'],
     ['steps', 'Steps'],
     ['thinking', 'Thinking'],
-    ['compactions', 'Compactions'],
     ['words', 'Words'],
+    ['compactions', 'Compactions'],
     ['tokens', 'Tokens'],
     ['tools', 'Tools'],
     ['code', 'Code'],
@@ -726,7 +726,7 @@
     }
     .och-turn-settings-panel .och-set-grid {
       display: grid;
-      grid-template-columns: repeat(7, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
       grid-auto-rows: 19px;
       gap: 0 10px;
     }
@@ -1378,14 +1378,14 @@
     const tokens = Number(stats.compactionTokens) || 0;
     const count = Number(stats.compactions) || 0;
     wrap.title = `${count} compaction${count === 1 ? '' : 's'} · ${fmtCompact(words)} words · ${fmtCompact(tokens)} tokens in summaries`;
+    // Count first, symbol after: the pair is "1 <arrows> 23k", where the token
+    // count follows as its own segment.
+    wrap.append(segment(String(count)));
     const icon = svgIcon('compact', settings.icon);
     if (icon) {
       icon.style.marginRight = '0';
       wrap.append(icon);
     }
-    // Symbol first, then how many tokens the summary took; the count of
-    // compactions stays in the tooltip.
-    wrap.append(segment(tokens ? fmtCompact(tokens) : String(count)));
     return wrap;
   }
 
@@ -1400,23 +1400,16 @@
       const duration = segment(fmtDuration(stats.durationMs), 'och-time');
       parts.push(duration);
     }
-    // Order: steps, thinking blocks, compaction, words, tokens, tools, ...
+    // Order: steps, thinking blocks, words, compactions, tokens, tools, ...
+    // A symbol sits between its pair: "5 <think> 5742" and "1 <compact> 23k".
     if (show.steps && stats.steps) parts.push(iconSegment('foot', stats.steps, 'model steps'));
     if (show.thinking && stats.thinking) {
       const think = iconSegment('think', stats.thinking, 'thinking blocks', true);
       think.setAttribute('data-och-symbol', '1');
       parts.push(think);
     }
-    if (show.compactions && stats.compactions) {
-      const compaction = compactionSegment(stats);
-      compaction.setAttribute('data-och-symbol', '1');
-      parts.push(compaction);
-    }
-    const generated = Number(stats.tokens?.generated) || 0;
     if (show.words && stats.words) {
       const words = segment(String(stats.words));
-      // No separator dot between a block symbol and the word count: the line
-      // reads "8 <symbol> 7.5k words" as one pair.
       const prev = parts[parts.length - 1];
       if (prev && prev.getAttribute && prev.getAttribute('data-och-symbol') === '1') {
         words.setAttribute('data-och-join', '1');
@@ -1424,7 +1417,21 @@
       }
       parts.push(words);
     }
-    if (show.tokens && generated) parts.push(segment(fmtCompact(generated)));
+    if (show.compactions && stats.compactions) {
+      const compaction = compactionSegment(stats);
+      compaction.setAttribute('data-och-symbol', '1');
+      parts.push(compaction);
+    }
+    const generated = Number(stats.tokens?.generated) || 0;
+    if (show.tokens && generated) {
+      const tokens = segment(fmtCompact(generated));
+      const prev = parts[parts.length - 1];
+      if (prev && prev.getAttribute && prev.getAttribute('data-och-symbol') === '1') {
+        tokens.setAttribute('data-och-join', '1');
+        tokens.style.marginLeft = '6px';
+      }
+      parts.push(tokens);
+    }
     if (show.tools && stats.tools) parts.push(iconSegment('tools', stats.tools, 'tool calls'));
     if (show.code && stats.scripts) parts.push(iconSegment('code', stats.scripts, 'code runs'));
     if (show.web && stats.web) parts.push(iconSegment('globe', stats.web, 'web calls'));
