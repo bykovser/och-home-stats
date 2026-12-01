@@ -790,15 +790,17 @@
     return svg;
   }
 
-  function iconSegment(name, count, label) {
+  function iconSegment(name, count, label, countFirst = false) {
     const wrap = document.createElement('span');
     wrap.style.display = 'inline-flex';
     wrap.style.alignItems = 'center';
     wrap.style.verticalAlign = 'middle';
+    if (countFirst) wrap.style.gap = '2px';
     wrap.title = `${count} ${label}`;
     const icon = svgIcon(name, settings.icon);
+    if (countFirst) wrap.append(String(count));
     if (icon) wrap.append(icon);
-    wrap.append(String(count));
+    if (!countFirst) wrap.append(String(count));
     return wrap;
   }
 
@@ -860,7 +862,7 @@
     }
     // Order: steps, thinking blocks, compaction, words, tokens, tools, ...
     if (show.steps && stats.steps) parts.push(iconSegment('foot', stats.steps, 'model steps'));
-    if (show.thinking && stats.thinking) parts.push(iconSegment('think', stats.thinking, 'thinking blocks'));
+    if (show.thinking && stats.thinking) parts.push(iconSegment('think', stats.thinking, 'thinking blocks', true));
     if (show.compactions && stats.compactions) parts.push(compactionSegment(stats));
     const generated = Number(stats.tokens?.generated) || 0;
     if (show.words && stats.words) {
