@@ -22,7 +22,6 @@
   let composerWrap = null;
 
   const HOME_SETTINGS_KEY = 'och-home-stats-settings-v1';
-  const TURN_SETTINGS_KEY = 'och-turn-stats-settings-v2';
   const HOME_DEFAULTS = { cost: true, allTime: true, timings: true, activity: true, balance: true, currency: 'USD', minHeight: 0 };
   // Symbols only needed when Intl has no narrow symbol for the code.
   const CURRENCY_SYMBOLS = {
@@ -41,29 +40,6 @@
     'CAD', 'AUD', 'NZD', 'ZAR', 'MXN', 'THB', 'VND', 'IDR', 'MYR', 'PHP',
   ];
 
-  const TURN_DEFAULTS = {
-    show: {
-      duration: true,
-      tokens: true,
-      words: true,
-      steps: true,
-      thinking: true,
-      compactions: true,
-      tools: true,
-      code: true,
-      web: true,
-      memory: true,
-      images: true,
-      searches: true,
-      created: true,
-      diff: true,
-      read: true,
-      failed: true,
-    },
-    font: 15,
-    timeFont: 17,
-    icon: 16,
-  };
   let homeSettings = loadHomeSettings();
   let settingsOpen = false;
 
@@ -337,24 +313,6 @@
     .settings-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 700; }
     .settings-title button { width: 20px; height: 20px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground, #9a988f); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; }
     .settings-title button:hover { background: color-mix(in srgb, var(--foreground, #e9e7de) 8%, transparent); color: var(--foreground, #e9e7de); }
-    .set-io { display: flex; gap: 6px; margin-top: 10px; }
-    .set-io button,
-    .set-import {
-      flex: 1 1 0;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      height: 26px;
-      border: 1px solid var(--border, var(--edge, #3a3a34));
-      border-radius: 6px;
-      background: transparent;
-      color: var(--foreground, #e9e7de);
-      font: inherit;
-      font-size: 11px;
-      cursor: pointer;
-    }
-    .set-io button:hover,
-    .set-import:hover { background: color-mix(in srgb, var(--foreground, #e9e7de) 8%, transparent); }
     .set-opt { display: flex; align-items: center; gap: 7px; min-height: 22px; padding: 2px 0; font-size: 12px; color: var(--foreground, #e9e7de); cursor: pointer; }
     .set-opt input { width: 14px; height: 14px; margin: 0; flex: 0 0 14px; accent-color: var(--chart-1, #7fb7d9); }
     .set-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--foreground, #e9e7de); }
@@ -694,10 +652,6 @@
             <label class="set-row"><span>Card height</span><input type="number" min="0" max="480" step="10" data-min-height value="${Math.round(Number(homeSettings.minHeight) || 0)}"></label>
             ${currencySelect}
             <div class="set-note">${fxNote}</div>
-            <div class="set-io">
-              <button type="button" data-export>Export</button>
-              <label class="set-import">Import<input type="file" data-import accept="application/json" hidden></label>
-            </div>
           </div>
         </div>
         <div class="cards${cardsClass}">
@@ -792,54 +746,6 @@
       render();
     });
     if (settingsOpen) placeSettingsPop();
-    shadow.querySelector('[data-export]')?.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      let turn = null;
-      try {
-        const raw = localStorage.getItem(TURN_SETTINGS_KEY);
-        turn = raw ? JSON.parse(raw) : null;
-      } catch {
-        turn = null;
-      }
-      const payload = {
-        app: 'och-home-stats',
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        settings: {
-          [HOME_SETTINGS_KEY]: homeSettings,
-          [TURN_SETTINGS_KEY]: turn && typeof turn === 'object' ? turn : TURN_DEFAULTS,
-        },
-      };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = 'och-interface-settings.json';
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    });
-    shadow.querySelector('[data-import]')?.addEventListener('change', async (event) => {
-      const input = event.currentTarget;
-      const file = input.files && input.files[0];
-      if (!file) return;
-      try {
-        const payload = JSON.parse(await file.text());
-        const settings = payload && typeof payload.settings === 'object' ? payload.settings : payload;
-        const home = settings && settings[HOME_SETTINGS_KEY];
-        const turn = settings && settings[TURN_SETTINGS_KEY];
-        if (home && typeof home === 'object') {
-          localStorage.setItem(HOME_SETTINGS_KEY, JSON.stringify(home));
-        }
-        if (turn && typeof turn === 'object') {
-          localStorage.setItem(TURN_SETTINGS_KEY, JSON.stringify(turn));
-        }
-        location.reload();
-      } catch {
-        input.value = '';
-      }
-    });
     const dayPop = shadow.querySelector('[data-day-pop]');
     const heatScroll = shadow.querySelector('.heat-scroll');
     if (heatScroll) {
