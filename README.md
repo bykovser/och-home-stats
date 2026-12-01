@@ -2,9 +2,9 @@
 
 Cost, activity and LLM timings on OpenChamber's new-session screen, plus one stats line per chat turn.
 
-![home stats](docs/home-stats.jpg?v=3)
+![home stats](docs/home-stats.jpg?v=4)
 
-![turn line](docs/chat-turn.jpg?v=3)
+![turn line](docs/chat-turn.jpg?v=4)
 
 ![shell row](docs/shell-row.jpg)
 
