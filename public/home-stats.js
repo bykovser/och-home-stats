@@ -332,7 +332,7 @@
     .stats-settings { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--border, var(--edge, #3a3a34)); border-radius: 8px; background: var(--surface-elevated, #24241f); color: var(--foreground, #e9e7de); font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .01em; cursor: pointer; }
     .stats-settings:hover { border-color: color-mix(in srgb, var(--foreground, #e9e7de) 22%, var(--border, var(--edge, #3a3a34))); background: color-mix(in srgb, var(--surface-elevated, #24241f) 82%, var(--foreground, #e9e7de)); }
     .stats-settings svg { width: 14px; height: 14px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-    .settings-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; width: 238px; padding: 10px 12px; border: 1px solid var(--border, var(--edge, #3a3a34)); border-radius: 10px; background: var(--surface-elevated, #24241f); box-shadow: 0 14px 34px rgba(0,0,0,.35); }
+    .settings-pop { position: fixed; z-index: 10000; width: 238px; padding: 10px 12px; border: 1px solid var(--border, var(--edge, #3a3a34)); border-radius: 10px; background: var(--surface-elevated, #24241f); box-shadow: 0 14px 34px rgba(0,0,0,.35); }
     .settings-pop[hidden] { display: none; }
     .settings-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 700; }
     .settings-title button { width: 20px; height: 20px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground, #9a988f); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; }
@@ -578,6 +578,21 @@
     if (title) insertSessionTitle(title);
   }
 
+  function placeSettingsPop() {
+    if (!shadow) return;
+    const pop = shadow.querySelector('[data-settings-pop]');
+    const button = shadow.querySelector('[data-settings]');
+    if (!pop || pop.hidden || !button) return;
+    const rect = button.getBoundingClientRect();
+    const width = pop.offsetWidth || 238;
+    const height = pop.offsetHeight || 320;
+    const left = Math.min(window.innerWidth - width - 8, Math.max(8, rect.right - width));
+    let top = rect.bottom + 6;
+    if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 6);
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+  }
+
   function render() {
     if (!shadow) return;
     if (shadow.host) {
@@ -742,6 +757,7 @@
       settingsButton.setAttribute('aria-expanded', String(settingsOpen));
       const dayPop = shadow.querySelector('[data-day-pop]');
       if (settingsOpen && dayPop) dayPop.hidden = true;
+      if (settingsOpen) placeSettingsPop();
     });
     shadow.querySelector('[data-settings-close]')?.addEventListener('click', (event) => {
       event.preventDefault();
@@ -771,6 +787,7 @@
       settingsOpen = true;
       render();
     });
+    if (settingsOpen) placeSettingsPop();
     shadow.querySelector('[data-export]')?.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -1050,6 +1067,8 @@
       load(true);
     });
     window.addEventListener('focus', () => load(true));
+    window.addEventListener('resize', placeSettingsPop);
+    document.addEventListener('scroll', placeSettingsPop, true);
     timer = setInterval(() => {
       if (!host || !host.isConnected) schedule();
       else if (document.visibilityState === 'visible') load(false);
