@@ -1511,6 +1511,7 @@
     }
     settingsAnchor = null;
     if (outsideSettings) document.removeEventListener('pointerdown', outsideSettings, true);
+    if (outsideSettings) document.removeEventListener('click', outsideSettings, true);
     if (escapeSettings) document.removeEventListener('keydown', escapeSettings, true);
     outsideSettings = null;
     escapeSettings = null;
@@ -1641,6 +1642,7 @@
       if (event.key === 'Escape') closeSettings();
     };
     document.addEventListener('pointerdown', outsideSettings, true);
+    document.addEventListener('click', outsideSettings, true);
     document.addEventListener('keydown', escapeSettings, true);
   }
 

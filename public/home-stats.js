@@ -15,6 +15,7 @@
   let shadow = null;
   let data = null;
   let fetchedAt = 0;
+  let loadedPayload = '';
   let loading = false;
   let timer = null;
   let layoutRoot = null;
@@ -22,7 +23,7 @@
 
   const HOME_SETTINGS_KEY = 'och-home-stats-settings-v1';
   const TURN_SETTINGS_KEY = 'och-turn-stats-settings-v2';
-  const HOME_DEFAULTS = { cost: true, allTime: true, timings: true, activity: true, balance: true, currency: 'USD' };
+  const HOME_DEFAULTS = { cost: true, allTime: true, timings: true, activity: true, balance: true, currency: 'USD', minHeight: 0 };
   // Symbols only needed when Intl has no narrow symbol for the code.
   const CURRENCY_SYMBOLS = {
     USD: '$', EUR: '€', GBP: '£', RUB: '₽', JPY: '¥', CNY: '¥', KZT: '₸', UAH: '₴',
@@ -362,6 +363,11 @@
       color: var(--foreground, #e9e7de); background: var(--surface-muted, rgba(255, 255, 255, .06));
       border: 1px solid var(--border, var(--edge, #3a3a34)); cursor: pointer;
     }
+    .set-row input[type="number"] {
+      width: 64px; padding: 2px 6px; border-radius: 6px; font: inherit; font-size: 12px;
+      color: var(--foreground, #e9e7de); background: var(--surface-muted, rgba(255, 255, 255, .06));
+      border: 1px solid var(--border, var(--edge, #3a3a34));
+    }
     .set-note { margin-top: 4px; font-size: 10px; line-height: 1.35; color: var(--muted-foreground, #9a988f); }
     .day-pop { position: fixed; z-index: 20; width: 224px; max-height: 70vh; overflow: auto; padding: 10px 12px; border: 1px solid var(--border, var(--edge, #3a3a34)); border-radius: 10px; background: var(--surface-elevated, #24241f); color: var(--foreground, #e9e7de); box-shadow: 0 14px 34px rgba(0,0,0,.4); font-size: 12px; }
     .day-pop[hidden] { display: none; }
@@ -380,7 +386,7 @@
     .day-session .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .day-session .meta { color: var(--foreground, #e9e7de); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .day-more { font-size: 10px; color: var(--muted-foreground, #9a988f); }
-    .card { min-width: 0; border: 1px solid var(--border, var(--edge, #3a3a34)); background: var(--surface-elevated, #24241f); border-radius: calc(var(--radius, 8px) + 2px); padding: 12px 14px; }
+    .card { min-width: 0; min-height: var(--och-home-min-height, 0); border: 1px solid var(--border, var(--edge, #3a3a34)); background: var(--surface-elevated, #24241f); border-radius: calc(var(--radius, 8px) + 2px); padding: 12px 14px; }
     .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
     .label { font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted-foreground, #9a988f); font-weight: 600; }
     .sub { font-size: 11px; color: var(--muted-foreground, #9a988f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -574,6 +580,10 @@
 
   function render() {
     if (!shadow) return;
+    if (shadow.host) {
+      const height = Math.max(0, Math.min(480, Math.round(Number(homeSettings.minHeight) || 0)));
+      shadow.host.style.setProperty('--och-home-min-height', height ? `${height}px` : '0px');
+    }
     if (!data || !data.ok) {
       shadow.innerHTML = `<style>${STYLE}</style><div class="wrap"><div class="foot"><span>${data && data.error ? 'stats: ' + esc(data.error) : 'stats unavailable'}</span><button type="button" data-refresh>retry</button></div></div>`;
       shadow.querySelector('[data-refresh]')?.addEventListener('click', () => load(true));
@@ -640,6 +650,12 @@
       const short = [head, data.fx.source].filter(Boolean).join(' · ');
       return `<span title="${esc(title)}">${esc(short)}</span>`;
     })();
+    // Re-renders (every data refresh) must not shove the strip back to the end.
+    const previousHeat = shadow.querySelector('.heat-scroll');
+    const previousHeatLeft = previousHeat ? previousHeat.scrollLeft : null;
+    const previousHeatAtEnd = previousHeat
+      ? previousHeat.scrollLeft >= previousHeat.scrollWidth - previousHeat.clientWidth - 2
+      : true;
     shadow.innerHTML = `
       <style>${STYLE}</style>
       <div class="wrap">
@@ -656,6 +672,7 @@
             ${option('balance', 'Balance')}
             ${option('timings', 'TTFT / speed / step')}
             ${option('activity', 'Activity heatmap')}
+            <label class="set-row"><span>Card height</span><input type="number" min="0" max="480" step="10" data-min-height value="${Math.round(Number(homeSettings.minHeight) || 0)}"></label>
             ${currencySelect}
             <div class="set-note">${fxNote}</div>
             <div class="set-io">
@@ -723,6 +740,8 @@
       settingsOpen = !settingsOpen;
       if (settingsPop) settingsPop.hidden = !settingsOpen;
       settingsButton.setAttribute('aria-expanded', String(settingsOpen));
+      const dayPop = shadow.querySelector('[data-day-pop]');
+      if (settingsOpen && dayPop) dayPop.hidden = true;
     });
     shadow.querySelector('[data-settings-close]')?.addEventListener('click', (event) => {
       event.preventDefault();
@@ -740,6 +759,14 @@
     shadow.querySelector('[data-currency]')?.addEventListener('change', (event) => {
       event.stopPropagation();
       homeSettings.currency = String(event.currentTarget.value || 'USD').toUpperCase();
+      saveHomeSettings();
+      settingsOpen = true;
+      render();
+    });
+    shadow.querySelector('[data-min-height]')?.addEventListener('change', (event) => {
+      event.stopPropagation();
+      const value = Math.max(0, Math.min(480, Math.round(Number(event.currentTarget.value) || 0)));
+      homeSettings.minHeight = value;
       saveHomeSettings();
       settingsOpen = true;
       render();
@@ -797,7 +824,7 @@
     if (heatScroll) {
       // The strip carries a whole year and is wider than the card: open on the
       // latest weeks, slide with Shift+wheel, and keep scrollbars invisible.
-      heatScroll.scrollLeft = heatScroll.scrollWidth;
+      heatScroll.scrollLeft = previousHeatAtEnd ? heatScroll.scrollWidth : previousHeatLeft;
       heatScroll.addEventListener(
         'wheel',
         (event) => {
@@ -865,6 +892,13 @@
         const item = (data.days || []).find((day) => day.date === key) || null;
         dayPop.innerHTML = dayDetails(key, item);
         dayPop.hidden = false;
+        if (settingsOpen) {
+          settingsOpen = false;
+          const pop = shadow.querySelector('[data-settings-pop]');
+          const button = shadow.querySelector('[data-settings]');
+          if (pop) pop.hidden = true;
+          button?.setAttribute('aria-expanded', 'false');
+        }
         const rect = cell.getBoundingClientRect();
         const width = dayPop.offsetWidth || 214;
         const height = dayPop.offsetHeight || 170;
@@ -914,9 +948,16 @@
       const res = await fetch(ENDPOINT + '?t=' + Date.now(), { signal: controller.signal, cache: 'no-store' });
       clearTimeout(timeout);
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      data = await res.json();
+      const next = await res.json();
+      const payload = JSON.stringify(next);
       fetchedAt = Date.now();
-      render();
+      // Re-rendering on identical data would drop an open day popover and reset
+      // the activity strip while the user is looking at it.
+      if (payload !== loadedPayload) {
+        loadedPayload = payload;
+        data = next;
+        render();
+      }
     } catch (error) {
       if (!data) {
         data = { ok: false, error: 'service offline' };
@@ -1019,6 +1060,26 @@
         load(true);
       }
     });
+    // Any click outside a popover closes it. The widget lives in a shadow root,
+    // so containment is checked against the composed path, not event.target.
+    document.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (!shadow) return;
+        const path = event.composedPath();
+        const inside = (element) => Boolean(element) && path.includes(element);
+        const settingsPop = shadow.querySelector('[data-settings-pop]');
+        const settingsButton = shadow.querySelector('[data-settings]');
+        const dayPop = shadow.querySelector('[data-day-pop]');
+        if (settingsOpen && !inside(settingsPop) && !inside(settingsButton)) {
+          settingsOpen = false;
+          if (settingsPop) settingsPop.hidden = true;
+          settingsButton?.setAttribute('aria-expanded', 'false');
+        }
+        if (dayPop && !dayPop.hidden && !inside(dayPop)) dayPop.hidden = true;
+      },
+      true,
+    );
     document.addEventListener('dragover', onSessionDragOver, true);
     document.addEventListener('drop', onSessionDrop, true);
   }
