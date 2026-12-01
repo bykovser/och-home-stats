@@ -1,0 +1,35 @@
+{
+  "app": "och-home-stats",
+  "version": 1,
+  "exportedAt": "2026-12-01T00:00:00.000Z",
+  "settings": {
+    "och-home-stats-settings-v1": {
+      "cost": true,
+      "allTime": true,
+      "timings": true,
+      "activity": true
+    },
+    "och-turn-stats-settings-v2": {
+      "show": {
+        "duration": true,
+        "tokens": true,
+        "words": true,
+        "steps": true,
+        "thinking": true,
+        "tools": true,
+        "code": true,
+        "web": true,
+        "memory": true,
+        "images": true,
+        "searches": true,
+        "created": true,
+        "diff": true,
+        "read": true,
+        "failed": true
+      },
+      "font": 15,
+      "timeFont": 17,
+      "icon": 16
+    }
+  }
+}
