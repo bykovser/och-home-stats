@@ -120,6 +120,477 @@
   let settings = loadSettings();
   applySettingsVars();
 
+  // --- Live per-turn stats from the app's own message API -------------------
+  // The collector snapshot lags by a minute and carries the whole history. The
+  // app already exposes the session messages at /api/session/<id>/message, so
+  // the line can be built from what the window is showing, in any window that
+  // knows its session id (the main chat, a dragged-out tab, mini-chat).
+  const CLIENT_PAGE_SIZE = 200;
+  const CLIENT_LIVE_PAGE_SIZE = 20;
+  const CLIENT_MAX_PAGES = 5;
+  const CLIENT_LIVE_REFRESH_MS = 3_000;
+  const CLIENT_LIVE_TICK_MS = 1_000;
+  const CLIENT_IDLE_REFRESH_MS = 30_000;
+  const CLIENT_LIVE_WINDOW_MS = 15 * 60_000;
+  const CLIENT_IMAGE_RE = /\.(?:jpe?g|png|webp|gif|avif|bmp)$/i;
+
+  const client = {
+    sessionID: '',
+    messages: new Map(),
+    turns: new Map(),
+    aliases: new Map(),
+    missing: new Set(),
+    cursor: null,
+    pages: 0,
+    loading: false,
+    requestedAt: 0,
+    loadedAt: 0,
+    error: '',
+  };
+  window.__ochChatTurns.engineStart = Date.now();
+
+  const clientNum = (value) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  function currentSessionID() {
+    try {
+      const params = new URL(location.href).searchParams;
+      const id = params.get('session') || params.get('sessionId') || '';
+      return /^ses[\w-]+$/.test(id) ? id : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function resetClient(sessionID) {
+    client.sessionID = sessionID;
+    client.messages = new Map();
+    client.turns = new Map();
+    client.aliases = new Map();
+    client.missing = new Set();
+    client.cursor = null;
+    client.pages = 0;
+    client.loadedAt = 0;
+    client.requestedAt = 0;
+    client.error = '';
+  }
+
+  function clientWordCount(text) {
+    if (typeof text !== 'string') return 0;
+    const trimmed = text.trim();
+    return trimmed ? trimmed.split(/\s+/).length : 0;
+  }
+
+  function clientLineCount(text) {
+    if (typeof text !== 'string' || text.length === 0) return 0;
+    const lines = text.split(/\r?\n/);
+    if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+    return lines.length;
+  }
+
+  function clientPathKey(value) {
+    return String(value || '')
+      .replace(/\\/g, '/')
+      .replace(/\/+$/, '')
+      .toLowerCase();
+  }
+
+  function clientFilePath(input) {
+    return input?.path ?? input?.filePath ?? input?.file_path ?? input?.file ?? '';
+  }
+
+  const CLIENT_SHELL_SEARCH = /^(rg|ripgrep|grep|egrep|fgrep|findstr|select-string|fd|ag|ack)(\.exe)?$/;
+  const CLIENT_SHELL_READ = /^(cat|type|get-content|gc|head|tail|less|more|bat)(\.exe)?$/;
+  const CLIENT_SHELL_WRITE =
+    /^(set-content|add-content|out-file|tee|new-item|copy-item|move-item|remove-item|del|erase|rm|mkdir|md|ren|rename-item)(\.exe)?$/;
+
+  function classifyClientShell(stats, command) {
+    if (typeof command !== 'string' || !command.trim()) return;
+    const segments = command.split(/&&|\|\||[;|\n]/).slice(0, 40);
+    for (const raw of segments) {
+      let seg = raw.trim();
+      if (!seg) continue;
+      seg = seg.replace(/^(?:powershell(?:\.exe)?|pwsh|cmd(?:\.exe)?|bash|sh)\b\s*(?:[-/]\S+\s+)*["']?/i, '');
+      seg = seg.replace(/["']$/, '');
+      seg = seg.replace(/^\(|\)$/g, '').trim();
+      if (!seg) continue;
+      if (/^git\s+(?:grep|ls-files)\b/i.test(seg) || /^(?:rg|grep|findstr|select-string)\b/i.test(seg)) {
+        stats.shellSearches += 1;
+        continue;
+      }
+      const first = seg.split(/\s+/)[0].replace(/^["']|["']$/g, '').toLowerCase();
+      const base = first.split(/[\\/]/).pop() || '';
+      if (CLIENT_SHELL_SEARCH.test(base)) stats.shellSearches += 1;
+      else if (CLIENT_SHELL_READ.test(base)) stats.shellReads += 1;
+      else if (CLIENT_SHELL_WRITE.test(base)) stats.shellWrites += 1;
+      if (/(^|[^<])>{1,2}\s*\S/.test(seg) && !/2>&1/.test(seg)) stats.shellWrites += 1;
+    }
+  }
+
+  function classifyClientTool(stats, name, nested = false) {
+    const tool = String(name || '').toLowerCase();
+    if (tool === 'shell' || tool === 'bash') stats.commands += 1;
+    if (!nested && (tool === 'execute' || tool === 'run_code')) stats.scripts += 1;
+    if (
+      tool.startsWith('sharedmem_') ||
+      tool.startsWith('brain_') ||
+      tool.includes('knowledge') ||
+      tool.startsWith('openchamber_memory') ||
+      tool.startsWith('memory_')
+    ) {
+      stats.memory += 1;
+    }
+    if (tool.startsWith('clover') || tool === 'generate_image' || tool === 'generate_video' || tool === 'openchamber_image') {
+      stats.images += 1;
+    }
+    if (tool.includes('image_analysis') || tool === 'vision' || tool === 'analyze_image') stats.vision += 1;
+    if (tool === 'webfetch' || tool === 'web_search' || tool === 'web_search_ddg' || tool === 'web_fetch_ts' || tool === 'ds_search') {
+      stats.web += 1;
+    }
+    if (tool === 'grep' || tool === 'glob') stats.searches += 1;
+    if (tool === 'subagent') stats.subagents += 1;
+  }
+
+  function applyClientPart(stats, part, changed, readFiles) {
+    if (!part || typeof part !== 'object') return;
+    if (part.type === 'reasoning') stats.thinking += 1;
+    if (part.type === 'text' || part.type === 'reasoning') {
+      stats.words += clientWordCount(part.text);
+    }
+    if (part.type !== 'tool') return;
+    const name = String(part.name || part.tool || '');
+    const state = part.state || {};
+    const input = state.input || {};
+    const ok = state.status === 'completed';
+    stats.tools += 1;
+    if (state.status === 'error') stats.failed += 1;
+
+    classifyClientTool(stats, name);
+    if ((name === 'shell' || name === 'bash') && typeof input.command === 'string') {
+      classifyClientShell(stats, input.command);
+    }
+    if (name === 'execute' || name === 'run_code') {
+      const calls = Array.isArray(state.metadata?.toolCalls) ? state.metadata.toolCalls : [];
+      for (const call of calls) classifyClientTool(stats, call?.tool, true);
+    }
+    if (name === 'write' && ok) {
+      stats.created += 1;
+      const key = clientPathKey(clientFilePath(input));
+      if (key) {
+        changed.add(key);
+        stats.additions += clientLineCount(input.content);
+      }
+    } else if (name === 'edit' && ok) {
+      const key = clientPathKey(clientFilePath(input));
+      if (key) changed.add(key);
+      const patch = Array.isArray(state.metadata?.files)
+        ? state.metadata.files.find((file) => typeof file?.patch === 'string')?.patch
+        : '';
+      if (patch) {
+        for (const line of patch.split(/\r?\n/)) {
+          if (line.startsWith('+') && !line.startsWith('+++')) stats.additions += 1;
+          else if (line.startsWith('-') && !line.startsWith('---')) stats.deletions += 1;
+        }
+      } else {
+        stats.additions += clientLineCount(input.newString);
+        stats.deletions += clientLineCount(input.oldString);
+      }
+    } else if ((name === 'patch' || name === 'apply_patch') && ok) {
+      const text = String(input.patchText || input.patch || input.diff || '');
+      if (text) {
+        for (const line of text.split(/\r?\n/)) {
+          if (line.startsWith('*** Update File:') || line.startsWith('*** Add File:')) {
+            const key = clientPathKey(line.replace(/^\*\*\* (?:Update|Add) File:\s*/, ''));
+            if (key) changed.add(key);
+          } else if (line.startsWith('+') && !line.startsWith('+++')) {
+            stats.additions += 1;
+          } else if (line.startsWith('-') && !line.startsWith('---')) {
+            stats.deletions += 1;
+          }
+        }
+      }
+    }
+
+    if (name === 'read') {
+      stats.reads += 1;
+      const key = clientPathKey(clientFilePath(input));
+      if (key) readFiles.add(key);
+      if (ok && CLIENT_IMAGE_RE.test(String(clientFilePath(input) || ''))) stats.vision += 1;
+      if (ok) {
+        const text = state.content;
+        const lines = Array.isArray(text)
+          ? text.reduce((sum, block) => sum + clientLineCount(block?.text), 0)
+          : clientLineCount(text);
+        stats.readLines += lines;
+      }
+    }
+  }
+
+  function emptyClientStats(turn) {
+    return {
+      sessionID: turn.sessionID,
+      start: clientNum(turn.start),
+      end: 0,
+      durationMs: 0,
+      live: false,
+      steps: 0,
+      tokens: { input: 0, output: 0, reasoning: 0, generated: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      cost: 0,
+      tools: 0,
+      commands: 0,
+      scripts: 0,
+      created: 0,
+      changedFiles: 0,
+      additions: 0,
+      deletions: 0,
+      reads: 0,
+      readFiles: 0,
+      readLines: 0,
+      searches: 0,
+      web: 0,
+      memory: 0,
+      images: 0,
+      vision: 0,
+      compactions: 0,
+      compactionWords: 0,
+      compactionTokens: 0,
+      shellSearches: 0,
+      shellReads: 0,
+      shellWrites: 0,
+      words: 0,
+      thinking: 0,
+      failed: 0,
+      subagents: 0,
+      model: '',
+    };
+  }
+
+  function finalizeClientTurn(turn) {
+    const stats = emptyClientStats(turn);
+    stats.compactions = clientNum(turn.compactions);
+    stats.compactionWords = clientNum(turn.compactionWords);
+    stats.compactionTokens = clientNum(turn.compactionTokens);
+    const changed = new Set();
+    const readFiles = new Set();
+    let completed = 0;
+    let streamed = 0;
+
+    for (const msg of turn.assistants) {
+      stats.steps += 1;
+      const finished = clientNum(msg.time?.completed);
+      const streamedAt = clientNum(msg.time?.streamed);
+      if (finished) completed = Math.max(completed, finished);
+      if (streamedAt) streamed = Math.max(streamed, streamedAt);
+      const model = msg.model;
+      if (model && typeof model === 'object') {
+        stats.model = `${model.providerID || model.provider || '?'}/${model.id || model.modelID || '?'}${
+          model.variant && model.variant !== 'default' ? `#${model.variant}` : ''
+        }`;
+      }
+      stats.cost += clientNum(msg.cost);
+      stats.tokens.input += clientNum(msg.tokens?.input);
+      stats.tokens.output += clientNum(msg.tokens?.output);
+      stats.tokens.reasoning += clientNum(msg.tokens?.reasoning);
+      stats.tokens.cacheRead += clientNum(msg.tokens?.cache?.read ?? msg.tokens?.cacheRead);
+      stats.tokens.cacheWrite += clientNum(msg.tokens?.cache?.write ?? msg.tokens?.cacheWrite);
+
+      if (Array.isArray(msg.content)) {
+        for (const part of msg.content) applyClientPart(stats, part, changed, readFiles);
+      }
+    }
+
+    stats.tokens.generated = stats.tokens.output + stats.tokens.reasoning;
+    stats.tokens.total = stats.tokens.input + stats.tokens.generated;
+    stats.changedFiles = changed.size;
+    stats.readFiles = readFiles.size;
+    stats.searches += stats.shellSearches;
+
+    const last = turn.assistants[turn.assistants.length - 1];
+    const lastCompleted = clientNum(last?.time?.completed);
+    const lastStreamed = clientNum(last?.time?.streamed);
+    stats.start = Math.max(0, stats.start);
+    const endedAt = Math.max(completed, streamed, lastCompleted, lastStreamed);
+    stats.live = lastCompleted === 0 && Date.now() - stats.start < CLIENT_LIVE_WINDOW_MS;
+    stats.end = stats.live ? Date.now() : endedAt || stats.start;
+    stats.durationMs = Math.max(0, stats.end - stats.start);
+    return stats;
+  }
+
+  function rebuildClientTurns() {
+    const sorted = [...client.messages.values()].sort(
+      (a, b) => clientNum(a.time?.created) - clientNum(b.time?.created),
+    );
+    const turnsByID = new Map();
+    client.aliases = new Map();
+    let current = null;
+    const startTurn = (msg) => ({
+      id: msg.id,
+      sessionID: client.sessionID,
+      start: clientNum(msg.time?.created),
+      assistants: [],
+      compactions: 0,
+      compactionWords: 0,
+      compactionTokens: 0,
+    });
+    for (const msg of sorted) {
+      const type = String(msg.type || msg.role || '');
+      if (type === 'user') {
+        current = startTurn(msg);
+        continue;
+      }
+      if (type === 'compaction') {
+        if (current) {
+          current.compactions += 1;
+          current.compactionWords += clientWordCount(msg.summary);
+          const tokens = msg.tokens || {};
+          current.compactionTokens += clientNum(tokens.output) + clientNum(tokens.reasoning);
+        }
+        continue;
+      }
+      if (type !== 'assistant') continue;
+      if (!current) current = startTurn(msg);
+      current.assistants.push(msg);
+      turnsByID.set(current.id, current);
+    }
+
+    const finalTurns = new Map();
+    for (const turn of turnsByID.values()) {
+      if (!turn.assistants.length) continue;
+      finalTurns.set(turn.id, finalizeClientTurn(turn));
+      for (const assistant of turn.assistants) client.aliases.set(assistant.id, turn.id);
+    }
+    client.turns = finalTurns;
+  }
+
+  function mergeClientMessages(items) {
+    for (const item of items) {
+      if (!item || typeof item.id !== 'string') continue;
+      client.messages.set(item.id, item);
+    }
+    rebuildClientTurns();
+  }
+
+  function clientTurnFor(id) {
+    if (!id) return null;
+    if (client.turns.has(id)) return client.turns.get(id);
+    const turnID = client.aliases.get(id);
+    return turnID ? client.turns.get(turnID) || null : null;
+  }
+
+  // Diagnostics for the debug page: the live engine state, not user data.
+  window.__ochChatTurns.client = () => ({
+    session: client.sessionID,
+    turns: client.turns.size,
+    messages: client.messages.size,
+    pages: client.pages,
+    loading: client.loading,
+    loadedAt: client.loadedAt,
+    error: client.error,
+  });
+  window.__ochChatTurns.clientStats = (id) => {
+    const stats = clientTurnFor(id);
+    if (!stats) return null;
+    return {
+      turn: stats.sessionID,
+      steps: stats.steps,
+      words: stats.words,
+      tokens: stats.tokens.generated,
+      thinking: stats.thinking,
+      tools: stats.tools,
+      durationMs: stats.durationMs,
+      live: stats.live,
+    };
+  };
+  window.__ochChatTurns.engineEnd = Date.now();
+
+  function pendingClientTurns() {
+    const pending = [];
+    for (const row of document.querySelectorAll(ROW_SELECTOR)) {
+      const key = row.getAttribute('data-row-key') || '';
+      if (!key.startsWith('fold:')) continue;
+      const id = key.slice(5);
+      if (client.missing.has(id)) continue;
+      if (clientTurnFor(id)) continue;
+      if (client.aliases.has(id)) continue;
+      pending.push(id);
+    }
+    return pending;
+  }
+
+  function hasLiveClientTurn() {
+    for (const stats of client.turns.values()) {
+      if (stats.live) return true;
+    }
+    return false;
+  }
+
+  async function fetchClientPage(sessionID, cursor, limit = CLIENT_PAGE_SIZE) {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set('cursor', cursor);
+    else params.set('order', 'desc');
+    const response = await fetch(`/api/session/${encodeURIComponent(sessionID)}/message?${params.toString()}`, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error(`messages ${response.status}`);
+    const data = await response.json();
+    return {
+      items: Array.isArray(data?.data) ? data.data : [],
+      cursor: data?.cursor?.next || null,
+    };
+  }
+
+  async function ensureClientStats() {
+    if (client.loading) return;
+    const sessionID = currentSessionID();
+    if (!sessionID) return;
+    if (client.sessionID !== sessionID) resetClient(sessionID);
+    if (!client.loadedAt && !pendingClientTurns().length) return;
+
+    const now = Date.now();
+    const live = [...client.turns.values()].some((stats) => stats.live);
+    if (client.loadedAt) {
+      const wait = live ? CLIENT_LIVE_REFRESH_MS : CLIENT_IDLE_REFRESH_MS;
+      if (now - client.requestedAt < wait) return;
+      if (!live && !pendingClientTurns().length) return;
+    }
+
+    client.loading = true;
+    client.requestedAt = now;
+    let complete = false;
+    try {
+      // A live turn only needs its newest messages; the rest is already cached.
+      const refreshLimit = client.loadedAt && live ? CLIENT_LIVE_PAGE_SIZE : CLIENT_PAGE_SIZE;
+      let page = await fetchClientPage(sessionID, null, refreshLimit);
+      mergeClientMessages(page.items);
+      client.cursor = page.cursor;
+      client.pages = 1;
+      schedule();
+      while (client.cursor && client.pages < CLIENT_MAX_PAGES && pendingClientTurns().length) {
+        page = await fetchClientPage(sessionID, client.cursor);
+        mergeClientMessages(page.items);
+        client.cursor = page.cursor;
+        client.pages += 1;
+        schedule();
+      }
+      client.loadedAt = Date.now();
+      client.error = '';
+      complete = true;
+    } catch (error) {
+      client.error = error instanceof Error ? error.message : String(error);
+    } finally {
+      client.loading = false;
+      // A row that is not in the loaded pages is either older than the cap or
+      // not a turn at all; stop asking for it, or every pass walks the history.
+      if (complete) {
+        for (const id of pendingClientTurns()) client.missing.add(id);
+      }
+      schedule();
+    }
+  }
+
   let turns = {};
   let aliases = {};
   let generatedAt = 0;
@@ -941,7 +1412,7 @@
     }
     const generated = Number(stats.tokens?.generated) || 0;
     if (show.words && stats.words) {
-      const words = segment(`${fmtCompact(stats.words)} ${stats.words === 1 ? 'word' : 'words'}`);
+      const words = segment(String(stats.words));
       // No separator dot between a block symbol and the word count: the line
       // reads "8 <symbol> 7.5k words" as one pair.
       const prev = parts[parts.length - 1];
@@ -2951,12 +3422,43 @@
   }
 
 
+  function updateDebugDump() {
+    try {
+      if (typeof debugFlag !== 'function' || !debugFlag()) return;
+      let pre = document.getElementById('och-debug-dump');
+      if (!pre) {
+        pre = document.createElement('pre');
+        pre.id = 'och-debug-dump';
+        pre.style.cssText =
+          'position:fixed;left:0;bottom:0;z-index:99999;max-height:60vh;overflow:auto;margin:0;padding:8px;' +
+          'background:#000;color:#0f0;font:11px/1.35 monospace;white-space:pre-wrap';
+        document.body.append(pre);
+      }
+      const lines = [
+        'engine=' + String(window.__ochChatTurns.engineStart || 'none') + '/' + String(window.__ochChatTurns.engineEnd || 'none'),
+        'client=' + JSON.stringify(window.__ochChatTurns.client()),
+      ];
+      for (const row of [...document.querySelectorAll(ROW_SELECTOR)].slice(0, 3)) {
+        const id = (row.getAttribute('data-row-key') || '').slice(5);
+        const span = row.querySelector(`.${SPAN_CLASS}`);
+        lines.push('--- ' + id);
+        lines.push('line=' + (span ? span.textContent : '(none)'));
+        lines.push('stats=' + JSON.stringify(window.__ochChatTurns.clientStats(id)));
+      }
+      pre.textContent = lines.join('\n');
+    } catch {
+      // diagnostics never break the line
+    }
+  }
+
   function ensureAll() {
     try {
       runEnsureAll();
     } catch (error) {
       window.__ochChatTurns.error = error instanceof Error ? error.message : String(error);
     }
+    void ensureClientStats();
+    updateDebugDump();
   }
 
   function runEnsureAll() {
@@ -2967,7 +3469,8 @@
       if (!key.startsWith('fold:')) continue;
       const rowTurn = key.slice(5);
       const turnId = turns[rowTurn] ? rowTurn : aliases[rowTurn];
-      const stats = turnId ? turns[turnId] : null;
+      const local = clientTurnFor(rowTurn) || clientTurnFor(turnId);
+      const stats = local || (turnId ? turns[turnId] : null);
       const button = row.querySelector('button');
       if (!button) continue;
       let wrap = button.querySelector(':scope > .och-turn-stats-wrap');
@@ -3087,8 +3590,7 @@
   }
 
   function start() {
-    document.addEventListener('click', onToolClick, true);
-    document.addEventListener('pointerdown', onToolPointerDown, true);
+    document.addEventListener('click', onToolClick, true);    document.addEventListener('pointerdown', onToolPointerDown, true);
     document.addEventListener('keydown', onToolKeyDown, true);
     document.addEventListener('contextmenu', (event) => {
       if (!(event.target instanceof Element)) return;
@@ -3123,8 +3625,23 @@
     // a missed pass used to mean "native until reload". A cheap heartbeat
     // re-applies the line within a couple of seconds.
     setInterval(() => schedule(), 2000);
+    // A live turn's duration and counters move every second; recompute from the
+    // cached messages instead of waiting for the next network round.
+    setInterval(() => {
+      if (!hasLiveClientTurn()) return;
+      rebuildClientTurns();
+      schedule();
+    }, CLIENT_LIVE_TICK_MS);
     schedule();
   }
+
+  const debugFlag = () => {
+    try {
+      return new URLSearchParams(location.search).has('ochdebug') || localStorage.getItem('och-debug') === '1';
+    } catch {
+      return false;
+    }
+  };
 
   if (document.body) start();
   else document.addEventListener('DOMContentLoaded', start, { once: true });
