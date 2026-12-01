@@ -416,6 +416,7 @@
       overflow-y: hidden;
       scrollbar-width: none;
       cursor: grab;
+      user-select: none;
     }
     .heat-scroll.dragging { cursor: grabbing; user-select: none; }
     .heat-scroll::-webkit-scrollbar { display: none; }
@@ -810,27 +811,35 @@
       );
 
       // Mouse drag pages the strip like a map: grab, pull, release. Touch keeps
-      // its native scroll.
+      // its native scroll, and a plain click still opens the day popover.
       let drag = null;
-      let suppressClick = false;
+      let dragSuppressUntil = 0;
       heatScroll.addEventListener('pointerdown', (event) => {
         if (event.pointerType !== 'mouse' || event.button !== 0) return;
-        drag = { x: event.clientX, left: heatScroll.scrollLeft, moved: false };
-        heatScroll.classList.add('dragging');
-        heatScroll.setPointerCapture(event.pointerId);
-        event.preventDefault();
+        drag = { x: event.clientX, left: heatScroll.scrollLeft, moved: false, id: event.pointerId };
       });
       heatScroll.addEventListener('pointermove', (event) => {
-        if (!drag) return;
+        if (!drag || event.pointerId !== drag.id) return;
         const dx = event.clientX - drag.x;
-        if (Math.abs(dx) > 2) drag.moved = true;
+        if (!drag.moved) {
+          if (Math.abs(dx) < 4) return;
+          drag.moved = true;
+          heatScroll.classList.add('dragging');
+          try {
+            heatScroll.setPointerCapture(event.pointerId);
+          } catch {
+            // capture is an optimisation, not a requirement
+          }
+        }
         heatScroll.scrollLeft = drag.left - dx;
+        event.preventDefault();
       });
       const endDrag = (event) => {
         if (!drag) return;
-        suppressClick = drag.moved;
+        const moved = drag.moved;
         drag = null;
         heatScroll.classList.remove('dragging');
+        if (moved) dragSuppressUntil = Date.now() + 350;
         try {
           heatScroll.releasePointerCapture(event.pointerId);
         } catch {
@@ -842,8 +851,7 @@
       heatScroll.addEventListener(
         'click',
         (event) => {
-          if (!suppressClick) return;
-          suppressClick = false;
+          if (Date.now() >= dragSuppressUntil) return;
           event.preventDefault();
           event.stopPropagation();
         },
