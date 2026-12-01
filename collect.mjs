@@ -14,6 +14,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { computeSummary } from './stats.mjs';
 import { DB_PATH } from './stats.mjs';
 import { computeTurnStats } from './turns.mjs';
+import { patchHtml } from './lib/html-patch.mjs';
 
 const argValue = (name, fallback) => {
   const prefix = `${name}=`;
@@ -81,9 +82,6 @@ function widenSidebarPeek() {
 
 const MARKER = 'data-och-home-stats="1"';
 const CHAT_MARKER = 'data-och-chat-turns="1"';
-// Attribute order is not guaranteed after an app-side edit.
-const TAG_RE = /<script\b[^>]*\bsrc=["']\/home-stats\.js(?:\?[^"']*)?["'][^>]*><\/script>/i;
-const CHAT_TAG_RE = /<script\b[^>]*\bsrc=["']\/chat-turns\.js(?:\?[^"']*)?["'][^>]*><\/script>/i;
 
 function log(line) {
   try {
@@ -109,40 +107,6 @@ function writeAtomic(file, content) {
   const tmp = `${file}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, content, 'utf8');
   fs.renameSync(tmp, file);
-}
-
-// Adds the script tags to one HTML document, keeping existing ones fresh.
-// Never rewrites a tag that is already current, so a running app sees no churn.
-// `withWidget: false` keeps only the chat rows patch: a detached chat window is
-// narrow, and the cost card would eat half of it.
-function patchHtml(source, label, { withWidget = true } = {}) {
-  let html = source;
-  let changed = false;
-  if (withWidget) {
-    if (!TAG_RE.test(html)) {
-      html = html.replace('</body>', `    ${SCRIPT_TAG}\n  </body>`);
-      changed = true;
-      log(`patched ${label}, widget tag added`);
-    } else if (!html.includes(SCRIPT_TAG)) {
-      html = html.replace(TAG_RE, SCRIPT_TAG);
-      changed = true;
-      log(`patched ${label}, widget tag refreshed`);
-    }
-  } else if (TAG_RE.test(html)) {
-    html = html.replace(TAG_RE, '');
-    changed = true;
-    log(`patched ${label}, widget tag removed`);
-  }
-  if (!CHAT_TAG_RE.test(html)) {
-    html = html.replace('</body>', `    ${CHAT_SCRIPT_TAG}\n  </body>`);
-    changed = true;
-    log(`patched ${label}, chat turns tag added`);
-  } else if (!html.includes(CHAT_SCRIPT_TAG)) {
-    html = html.replace(CHAT_TAG_RE, CHAT_SCRIPT_TAG);
-    changed = true;
-    log(`patched ${label}, chat turns tag refreshed`);
-  }
-  return { html, changed };
 }
 
 // Currency rates for the widget. Cost in the database is always USD; the
@@ -380,7 +344,12 @@ try {
     turnsBytes = turnsPayload.length;
   }
 
-  const patchedIndex = patchHtml(html, 'index.html');
+  const patchedIndex = patchHtml(html, {
+    label: 'index.html',
+    widgetTag: SCRIPT_TAG,
+    chatTag: CHAT_SCRIPT_TAG,
+    log,
+  });
   html = patchedIndex.html;
   if (patchedIndex.changed) writeAtomic(indexPath, html);
 
@@ -389,7 +358,13 @@ try {
   const miniChatPath = path.join(webDist, 'mini-chat.html');
   if (fs.existsSync(miniChatPath)) {
     try {
-      const mini = patchHtml(fs.readFileSync(miniChatPath, 'utf8'), 'mini-chat.html', { withWidget: false });
+      const mini = patchHtml(fs.readFileSync(miniChatPath, 'utf8'), {
+        label: 'mini-chat.html',
+        widgetTag: SCRIPT_TAG,
+        chatTag: CHAT_SCRIPT_TAG,
+        withWidget: false,
+        log,
+      });
       if (mini.changed) writeAtomic(miniChatPath, mini.html);
     } catch (error) {
       log(`mini-chat.html unreadable: ${error instanceof Error ? error.message : String(error)}`);

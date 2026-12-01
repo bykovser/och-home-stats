@@ -21,7 +21,7 @@ Cost, activity and LLM-timing strip on OpenChamber's **new-session** screen, plu
 - **Settings**: bold `Settings` button on the new-session screen (Cost card, all-time block, timings, heatmap, currency), and a gear on every turn line (segments to show, font/time/icon sizes).
 - **Scope**: all projects, read-only from `~/.local/share/opencode/opencode.db`. Aggregate numbers plus session titles in the day popover; no prompts, no message text, no credentials.
 
-Open `presentation.html` for the pitch page with embedded screenshots.
+Open `presentation.html` for the pitch page with embedded screenshots (local-only; it is gitignored because of the embedded images).
 
 ## Why this is a shell patch, not an extension
 
@@ -87,7 +87,6 @@ node server.mjs
 | `settings/och-interface-settings.json` | portable home + turn-line settings |
 | `settings/README.md` | export/import instructions for another machine or agent |
 | `public/icon-pack.html` | SVG icon pack (`/icons`) |
-| `presentation.html` | self-contained pitch page |
 | `public/demo.html`, `public/demo-desktop.html` | standalone previews |
 | `server.mjs` | dev server only; not installed |
 | `run-hidden.vbs` | starts the collector with no console window |
