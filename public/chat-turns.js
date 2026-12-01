@@ -477,7 +477,7 @@
       position: relative;
       display: block;
       width: fit-content;
-      max-width: min(360px, calc(100% - 24px));
+      max-width: min(720px, calc(100% - 24px));
       margin: 2px 0 8px 18px;
       padding: 0;
     }
@@ -486,12 +486,12 @@
       display: block;
       width: auto;
       max-width: 100%;
-      max-height: 280px;
+      max-height: min(58vh, 560px);
       object-fit: contain;
       border: 1px solid var(--border, #3b3b34);
       border-radius: 6px;
       background: var(--surface, transparent);
-      cursor: zoom-out;
+      cursor: zoom-in;
     }
     .och-img-large-close {
       position: absolute;
@@ -515,6 +515,50 @@
     .och-img-large-close:focus-visible {
       opacity: 1;
       outline: none;
+    }
+    /* Fullscreen view: the picture takes its natural size when it fits the
+       viewport, otherwise it shrinks to 92vw/92vh. */
+    .och-img-full {
+      position: fixed;
+      inset: 0;
+      z-index: 10002;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(0, 0, 0, .82);
+      cursor: zoom-out;
+    }
+    .och-img-full[hidden] { display: none; }
+    .och-img-full img {
+      display: block;
+      width: auto;
+      height: auto;
+      max-width: 92vw;
+      max-height: 92vh;
+      object-fit: contain;
+      border-radius: 4px;
+      box-shadow: 0 18px 60px rgba(0, 0, 0, .5);
+      cursor: default;
+    }
+    .och-img-full-close {
+      position: fixed;
+      top: 12px;
+      right: 14px;
+      width: 26px;
+      height: 26px;
+      background: rgba(20, 20, 18, .85);
+      color: #f2f0e8;
+    }
+    .och-img-full-cap {
+      position: fixed;
+      left: 50%;
+      bottom: 10px;
+      transform: translateX(-50%);
+      font-size: 11px;
+      color: rgba(255, 255, 255, .72);
+      pointer-events: none;
+      white-space: nowrap;
     }
   `;
   document.head.appendChild(style);
@@ -2327,7 +2371,74 @@
     }
   }
 
+  // --- Fullscreen image view ------------------------------------------------
+  // The inline preview is capped at 58vh; a click on it opens this layer. The
+  // picture keeps its natural size when it fits the viewport, so a small image
+  // is shown 1:1 instead of being stretched.
+  let imageFull = null;
+
+  function ensureImageFull() {
+    if (imageFull && imageFull.isConnected) return imageFull;
+    const overlay = document.createElement('div');
+    overlay.className = 'och-img-full';
+    overlay.setAttribute('data-och-image-full', '1');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-label', 'Image preview');
+    overlay.hidden = true;
+    const img = document.createElement('img');
+    img.alt = '';
+    img.draggable = false;
+    img.setAttribute('data-och-image-full-img', '1');
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'och-img-large-close och-img-full-close';
+    close.setAttribute('data-och-image-full-close', '1');
+    close.setAttribute('aria-label', 'Close fullscreen image');
+    close.textContent = '\u00d7';
+    const caption = document.createElement('span');
+    caption.className = 'och-img-full-cap';
+    caption.setAttribute('data-och-image-full-cap', '1');
+    overlay.append(img, close, caption);
+    overlay.addEventListener('click', (event) => {
+      // Backdrop and the close button close it; the picture itself does not.
+      if (event.target === img) return;
+      closeImageFull();
+    });
+    img.addEventListener('load', () => {
+      if (!img.naturalWidth) return;
+      caption.textContent = `${img.naturalWidth} × ${img.naturalHeight}`;
+    });
+    document.body.append(overlay);
+    imageFull = overlay;
+    return overlay;
+  }
+
+  function openImageFull(src, title, ownerId) {
+    if (!src) return;
+    const overlay = ensureImageFull();
+    const img = overlay.querySelector('img');
+    const caption = overlay.querySelector('[data-och-image-full-cap]');
+    if (caption) caption.textContent = '';
+    img.src = src;
+    img.title = title || '';
+    if (ownerId) overlay.setAttribute('data-och-image-full-owner', ownerId);
+    else overlay.removeAttribute('data-och-image-full-owner');
+    overlay.hidden = false;
+  }
+
+  function closeImageFull(ownerId) {
+    const overlay = imageFull;
+    if (!overlay || overlay.hidden) return false;
+    if (ownerId && overlay.getAttribute('data-och-image-full-owner') !== ownerId) return false;
+    overlay.hidden = true;
+    const img = overlay.querySelector('img');
+    if (img) img.removeAttribute('src');
+    overlay.removeAttribute('data-och-image-full-owner');
+    return true;
+  }
+
   function releaseLarge(panel) {
+    closeImageFull(panel.getAttribute('data-och-image-panel'));
     const url = panel.getAttribute('data-och-large-url');
     if (url) {
       URL.revokeObjectURL(url);
@@ -2682,8 +2793,10 @@
     if (large) {
       event.preventDefault();
       event.stopPropagation();
+      if (selectionInside(large)) return;
       const panel = large.closest('[data-och-image-panel]');
-      if (panel) setImageOpen(findImageRow(panel.getAttribute('data-och-image-panel')), false);
+      const owner = panel ? panel.getAttribute('data-och-image-panel') : '';
+      if (large.getAttribute('src')) openImageFull(large.getAttribute('src'), panel?.title || '', owner);
     }
   }
 
@@ -2700,6 +2813,11 @@
 
   function onToolKeyDown(event) {
     if (event.key === 'Escape') {
+      if (closeImageFull()) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       closeImageMenu();
       closeImageSettings();
       return;
