@@ -1413,7 +1413,7 @@
       const prev = parts[parts.length - 1];
       if (prev && prev.getAttribute && prev.getAttribute('data-och-symbol') === '1') {
         words.setAttribute('data-och-join', '1');
-        words.style.marginLeft = '6px';
+        words.style.marginLeft = '3px';
       }
       parts.push(words);
     }
@@ -1428,7 +1428,7 @@
       const prev = parts[parts.length - 1];
       if (prev && prev.getAttribute && prev.getAttribute('data-och-symbol') === '1') {
         tokens.setAttribute('data-och-join', '1');
-        tokens.style.marginLeft = '6px';
+        tokens.style.marginLeft = '3px';
       }
       parts.push(tokens);
     }
