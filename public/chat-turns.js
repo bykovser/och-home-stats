@@ -319,13 +319,13 @@
       align-items: center;
       justify-content: center;
       flex: 0 0 auto;
-      width: 64px;
-      height: 36px;
-      margin: 4px 0 8px 28px;
+      width: 96px;
+      height: 54px;
+      margin: 0 8px 0 0;
       padding: 0;
       overflow: hidden;
       border: 1px solid var(--border, #3b3b34);
-      border-radius: 5px;
+      border-radius: 6px;
       background: var(--surface, transparent);
       cursor: zoom-in;
     }
@@ -1686,9 +1686,50 @@
   // The thumbnail is a sibling right after the tool row, so it can sit on its
   // own line; the row keeps only the id that links the two.
   function imageThumbFor(row, id) {
-    const parent = row.parentElement;
-    if (!parent || !id) return null;
-    return parent.querySelector(`.och-img-thumb[data-och-image-for="${id}"]`);
+    if (!row || !id) return null;
+    return row.querySelector(`.och-img-thumb[data-och-image-for="${id}"]`);
+  }
+
+  // Turn the row into one line: thumbnail, then the path. The "Read File"
+  // label and the tool icons add noise once the picture shows the type.
+  function decorateImageLane(row, descSpan) {
+    row.setAttribute('data-och-image-lane', '1');
+    for (const child of [...row.children]) {
+      if (child === descSpan || child.contains(descSpan)) continue;
+      if (child.classList.contains('och-img-thumb')) continue;
+      const text = plainText(child.textContent);
+      if (text === 'Read File' || (!text && child.querySelector('svg'))) {
+        child.setAttribute('data-och-img-hidden', '1');
+        child.style.display = 'none';
+      }
+    }
+    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (descSpan && descSpan.contains(node)) continue;
+      if (node.parentElement?.hasAttribute('data-och-img-unwrap')) continue;
+      if (/^\s*Read File\s*$/.test(node.nodeValue || '')) nodes.push(node);
+    }
+    for (const node of nodes) {
+      const wrapper = document.createElement('span');
+      wrapper.setAttribute('data-och-img-hidden', '1');
+      wrapper.setAttribute('data-och-img-unwrap', '1');
+      wrapper.style.display = 'none';
+      node.parentNode.insertBefore(wrapper, node);
+      wrapper.appendChild(node);
+    }
+  }
+
+  function stripImageLane(row) {
+    for (const element of [...row.querySelectorAll('[data-och-img-hidden="1"]')]) {
+      if (element.hasAttribute('data-och-img-unwrap')) element.replaceWith(element.textContent);
+      else {
+        element.style.display = '';
+        element.removeAttribute('data-och-img-hidden');
+      }
+    }
+    row.removeAttribute('data-och-image-lane');
   }
 
   const isImagePath = (value) => typeof value === 'string' && IMAGE_EXT_RE.test(value.trim());
@@ -2014,6 +2055,7 @@
     row.removeAttribute('data-och-image-path');
     row.removeAttribute('data-och-image-abs');
     row.removeAttribute('data-och-image-open');
+    stripImageLane(row);
   }
 
   function decorateImageRow(row, info) {
@@ -2073,16 +2115,20 @@
       row.setAttribute('data-och-image-path', path);
       row.setAttribute('data-och-image-abs', absolute);
     }
-    // The thumbnail gets its own line under the row: inside the row it is
-    // squeezed by the truncating description and sits on the wrong side.
-    if (thumb && thumb.previousElementSibling !== row) {
+    // Picture left, path right, no "Read File" label and no tool icons.
+    decorateImageLane(row, info.descSpan);
+    if (thumb && thumb.parentElement !== row) {
       thumb.remove();
       thumb = null;
     }
     if (!thumb) {
       thumb = createImageThumb(absolute);
       thumb.setAttribute('data-och-image-for', id);
-      row.after(thumb);
+      const anchor =
+        info.descSpan && info.descSpan !== row && info.descSpan.parentElement === row
+          ? info.descSpan
+          : row.firstChild;
+      row.insertBefore(thumb, anchor);
       ensureImageObserver();
       if (imageObserver) imageObserver.observe(thumb);
     } else if (thumb.getAttribute('data-och-image-abs') !== absolute) {
@@ -2100,8 +2146,7 @@
       if (imageObserver) imageObserver.observe(thumb);
     }
     if (!panel) panel = createImagePanel(id, path);
-    const panelAnchor = thumb && thumb.isConnected ? thumb : row;
-    if (panel.previousElementSibling !== panelAnchor) panelAnchor.after(panel);
+    if (panel.previousElementSibling !== row) row.after(panel);
     const open = row.getAttribute('data-och-image-open') === '1';
     panel.hidden = !open;
     thumb.setAttribute('aria-expanded', open ? 'true' : 'false');
