@@ -315,20 +315,19 @@
       word-break: break-word;
     }
     .och-img-thumb {
-      display: inline-flex;
+      display: flex;
       align-items: center;
       justify-content: center;
       flex: 0 0 auto;
       width: 64px;
       height: 36px;
-      margin-inline-start: 2px;
+      margin: 4px 0 8px 28px;
       padding: 0;
       overflow: hidden;
       border: 1px solid var(--border, #3b3b34);
       border-radius: 5px;
       background: var(--surface, transparent);
       cursor: zoom-in;
-      vertical-align: middle;
     }
     .och-img-thumb:hover,
     .och-img-thumb:focus-visible {
@@ -966,10 +965,9 @@
   // lazy: no image bytes are fetched until a thumbnail is visible or opened.
 
   const TOOL_ROW_SELECTOR = '[class~="group/tool"][role="button"]';
-  // Subagent chats render tool calls as inline compact rows without a button,
-  // so image previews look at every tool row while shell handling stays on the
-  // clickable ones.
-  const TOOL_ANY_SELECTOR = '[class~="group/tool"]';
+  // Some tool calls (Read File, Open in editor) render as a compact file chip
+  // row with a tool-row class instead of the group/tool button. Both count.
+  const TOOL_ANY_SELECTOR = '[class~="group/tool"], [class*="tool-row"]';
   const IMAGE_EXT_RE = /\.(?:jpe?g|png|webp|gif|avif|bmp)$/i;
   const IMAGE_PATH_RE = /((?:[A-Za-z]:[\\/]|\\\\|\/)?[^\r\n<>"|?*]*?\.(?:jpe?g|png|webp|gif|avif|bmp))(?=$|[\s)\]}"'`,;])/i;
   const IMAGE_CACHE_LIMIT = 40;
@@ -1365,9 +1363,19 @@
     });
     const titleElement =
       titleCandidates.find((element) => element.children.length === 0) ||
-      titleCandidates[titleCandidates.length - 1];
-    if (!titleElement) return null;
-    const title = plainText(titleElement.textContent);
+      titleCandidates[titleCandidates.length - 1] ||
+      null;
+    // File-chip rows keep the label as bare text in a wider container, so the
+    // exact-text span lookup can miss it.
+    const rowLead = plainText(row.textContent).trimStart();
+    const title = titleElement
+      ? plainText(titleElement.textContent)
+      : /^Read File\b/.test(rowLead)
+        ? 'Read File'
+        : /^Shell\b/.test(rowLead)
+          ? 'Shell'
+          : '';
+    if (!title) return null;
     const isDuration = (text) => /^\d+(?:\.\d+)?s$/i.test(text);
     const spans = [...row.querySelectorAll('span')].filter(
       (span) =>
@@ -1672,7 +1680,16 @@
   let imageObserver = null;
   const imageCache = new Map();
   const imageQueue = [];
+  const imageMissing = new Set();
   let imageActive = 0;
+
+  // The thumbnail is a sibling right after the tool row, so it can sit on its
+  // own line; the row keeps only the id that links the two.
+  function imageThumbFor(row, id) {
+    const parent = row.parentElement;
+    if (!parent || !id) return null;
+    return parent.querySelector(`.och-img-thumb[data-och-image-for="${id}"]`);
+  }
 
   const isImagePath = (value) => typeof value === 'string' && IMAGE_EXT_RE.test(value.trim());
   const isAbsolutePath = (value) => /^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(value);
@@ -1784,6 +1801,17 @@
     const thumb = img.closest('.och-img-thumb');
     if (!thumb) return;
     const reason = error ? String(error.message || error) : 'preview failed';
+    // A file that no longer exists is not drawn at all; remember it so later
+    // passes do not hammer the API for the same path.
+    if (/\b404\b|not found|no such file/i.test(reason)) {
+      const path = thumb.getAttribute('data-och-image-abs');
+      if (path) imageMissing.add(path);
+      const id = thumb.getAttribute('data-och-image-for');
+      const row = id ? findImageRow(id) : null;
+      if (row) row.removeAttribute('data-och-image-open');
+      thumb.remove();
+      return;
+    }
     thumb.setAttribute('data-och-img-failed', '1');
     thumb.setAttribute('data-och-img-state', 'failed');
     if (error) thumb.setAttribute('data-och-img-error', reason);
@@ -1950,7 +1978,7 @@
     if (open) row.setAttribute('data-och-image-open', '1');
     else row.removeAttribute('data-och-image-open');
     if (panel) panel.hidden = !open;
-    const thumb = row.querySelector('.och-img-thumb');
+    const thumb = imageThumbFor(row, id);
     if (thumb) {
       thumb.setAttribute('aria-expanded', open ? 'true' : 'false');
       if (open) {
@@ -1970,7 +1998,7 @@
   function clearImageRow(row) {
     if (!row.hasAttribute('data-och-image-id')) return;
     const id = row.getAttribute('data-och-image-id');
-    const thumb = row.querySelector('.och-img-thumb');
+    const thumb = imageThumbFor(row, id);
     if (thumb) {
       if (imageObserver) imageObserver.unobserve(thumb);
       thumb.remove();
@@ -1995,12 +2023,23 @@
       ? String(input.path || input.filePath || input.file || '').trim()
       : '';
     const directPath = parseImagePath(inputPath);
-    const path =
+    let path =
       directPath ||
       parseImagePath(info.descSpan.getAttribute('title')) ||
-      parseImagePath(info.descSpan.textContent) ||
-      parseImagePath(row.getAttribute('title')) ||
-      parseImagePath(row.textContent);
+      parseImagePath(info.descSpan.textContent);
+    if (!path) {
+      // The path may be split across nested elements (folder, slash, file), so
+      // the row's concatenated text has line breaks the path regex rejects.
+      for (const element of row.querySelectorAll('button, span, code, a, p')) {
+        const text = plainText(element.textContent);
+        if (!text || text.length > 400) continue;
+        const candidate = parseImagePath(text);
+        if (candidate) {
+          path = candidate;
+          break;
+        }
+      }
+    }
     if (!path) {
       clearImageRow(row);
       return;
@@ -2010,14 +2049,17 @@
       clearImageRow(row);
       return;
     }
+    // A file that is already known to be gone stays quiet: no box, no retry.
+    if (imageMissing.has(absolute)) {
+      clearImageRow(row);
+      return;
+    }
     let id = row.getAttribute('data-och-image-id');
     if (!id) {
       id = `och-image-${++imageSeq}`;
       row.setAttribute('data-och-image-id', id);
     }
-    let thumb = [...row.querySelectorAll('.och-img-thumb')].find(
-      (node) => node.closest(TOOL_ANY_SELECTOR) === row,
-    );
+    let thumb = imageThumbFor(row, id);
     let panel = document.querySelector(`[data-och-image-panel="${id}"]`);
     if (row.getAttribute('data-och-image-path') !== path) {
       if (thumb) thumb.remove();
@@ -2031,16 +2073,16 @@
       row.setAttribute('data-och-image-path', path);
       row.setAttribute('data-och-image-abs', absolute);
     }
-    // The description span sits in a truncating flex row, so a thumbnail
-    // appended next to the text can be clipped or squeezed to nothing. Append
-    // it to the row itself: flex gives it its own 64x36 slot.
-    if (thumb && thumb.parentElement !== row) {
+    // The thumbnail gets its own line under the row: inside the row it is
+    // squeezed by the truncating description and sits on the wrong side.
+    if (thumb && thumb.previousElementSibling !== row) {
       thumb.remove();
       thumb = null;
     }
     if (!thumb) {
       thumb = createImageThumb(absolute);
-      row.append(thumb);
+      thumb.setAttribute('data-och-image-for', id);
+      row.after(thumb);
       ensureImageObserver();
       if (imageObserver) imageObserver.observe(thumb);
     } else if (thumb.getAttribute('data-och-image-abs') !== absolute) {
@@ -2058,7 +2100,8 @@
       if (imageObserver) imageObserver.observe(thumb);
     }
     if (!panel) panel = createImagePanel(id, path);
-    if (panel.parentElement !== row.parentElement) row.after(panel);
+    const panelAnchor = thumb && thumb.isConnected ? thumb : row;
+    if (panel.previousElementSibling !== panelAnchor) panelAnchor.after(panel);
     const open = row.getAttribute('data-och-image-open') === '1';
     panel.hidden = !open;
     thumb.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -2190,7 +2233,8 @@
       event.stopPropagation();
       if (selectionInside(imageToggle)) return;
       if (imageToggle.getAttribute('data-och-img-failed') === '1') return;
-      const row = imageToggle.closest(TOOL_ANY_SELECTOR);
+      const owner = imageToggle.getAttribute('data-och-image-for');
+      const row = (owner && findImageRow(owner)) || imageToggle.closest(TOOL_ANY_SELECTOR);
       if (row) setImageOpen(row, row.getAttribute('data-och-image-open') !== '1');
       return;
     }
@@ -2240,7 +2284,8 @@
     if (imageToggle) {
       event.preventDefault();
       event.stopPropagation();
-      const row = imageToggle.closest(TOOL_ANY_SELECTOR);
+      const owner = imageToggle.getAttribute('data-och-image-for');
+      const row = (owner && findImageRow(owner)) || imageToggle.closest(TOOL_ANY_SELECTOR);
       if (row) setImageOpen(row, row.getAttribute('data-och-image-open') !== '1');
       return;
     }
