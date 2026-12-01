@@ -1,6 +1,6 @@
 # och-home-stats
 
-Cost, activity and LLM-timing strip on OpenChamber's **new-session** screen, plus one stats line per chat turn.
+Cost, activity and LLM timings on OpenChamber's new-session screen, plus one stats line per chat turn.
 
 ![home stats](docs/home-stats.jpg?v=2)
 
@@ -8,28 +8,24 @@ Cost, activity and LLM-timing strip on OpenChamber's **new-session** screen, plu
 
 ![shell row](docs/shell-row.jpg)
 
-## What it shows
+## What it does
 
-- **New-session screen** (`Ctrl+N`): cost today / 7 days / 30 days, cache-hit share, all-time cost and tokens, 7-day TTFT, generation speed, average model step, and a 52-week activity heatmap (wider than the card: Shift+wheel slides it, no scrollbar).
-- **Chat turn line**: OpenChamber folds a turn's activity (Settings -> Chat -> Activity -> Collapsed); this patch replaces the generic "Activity" label with `time · steps · thinking · words · compactions · tokens · tools · code · web · memory (brain) · images · vision (eye) · searches · created · +A -B · read lines in files · failed`. Click the row to expand the original thinking/shell/tool rows. Works in the main window and in a chat opened in its own window (`mini-chat.html`).
-- **Shell rows**: a shell call collapses to a semantic line such as `node · check public/chat-turns.js · +2`, with known UTF-8/setup prefixes stripped and simple `$f = "..."` variables resolved to their paths. Click the line for the full raw command, a numbered cleaned list and `UTF-8 setup hidden`; `[IO.File]::...`, `[int]` and other real bracket syntax stay untouched. Complex here-strings fall back to the raw command instead of guessing.
-- **Image previews**: Read File rows for `jpg/png/webp/gif/avif/bmp` turn into one line: a 96×54 thumbnail on the left, the path on the right, with the "Read File" label and tool icons hidden; click the thumbnail for an inline preview (up to 720 px wide / 58vh tall) and click the preview for a fullscreen view — the picture keeps its natural size when it fits the screen (1:1, no stretching) and shrinks to 92vw × 92vh otherwise; ×, a click on the backdrop or Esc closes it. Missing files are not drawn at all and keep the native row (known 404s are remembered and not retried). Bytes are fetched lazily (only when a thumbnail is visible or opened), downscaled for the thumbnail, capped at 12 MB and two parallel requests, so a long chat does not fetch every screenshot at once. Requests carry the app's runtime headers and client token. A file that is unreadable for another reason shows a small `401`/`big` chip whose tooltip names the reason and the path.
-- **Day details**: click a heatmap square for date, cost, steps, TTFT, speed, generated tokens and the day's sessions (title, cost, steps; top 8 plus "+N more"). Click a session row to open it; drag it into the composer to insert its title. Empty days say "No activity".
-- **Wider sidebar hover**: with the left sidebar hidden, OpenChamber opens it when the pointer is within 18 px of the left edge; `collect.mjs` rewrites that constant to `×3` (54 px) in the minified `assets/main-*.js`, found by code shape so it survives minifier renames. The factor is `PEEK_EDGE_FACTOR` in `collect.mjs`; re-running the collector retunes it in place. A reload is needed for it to take effect.
-- **Currency**: Settings → Currency converts every cost from the USD values the database stores. Rates are fetched by the collector at most every 6 hours from `open.er-api.com` (fallbacks: `frankfurter.app`, then `fawazahmed0` on jsDelivr), cached in `home-stats-data.json` under `fx`, and reused when the network or the API is down. The page itself makes no external requests, so no CORS or web-access permission is involved.
-- **Balance**: the remaining DeepSeek balance, large above the all-time total, converted into the currency picked in Settings (the provider bills in CNY). The collector reads the key from OpenCode's `credential` table (it never leaves the machine and never enters the snapshot), calls `api.deepseek.com/user/balance` at most every 10 minutes and stores only the numbers. Hidden when the provider gives no balance or the option is off in Settings.
-- **Settings**: bold `Settings` button on the new-session screen (Cost card, all-time block, timings, heatmap, card min-height, currency), and a gear on every turn line (segments to show, font/time/icon sizes).
-- **Scope**: all projects, read-only from `~/.local/share/opencode/opencode.db`. Aggregate numbers plus session titles in the day popover; no prompts, no message text, no credentials.
+- **New-session screen**: cost today, 7 and 30 days, cache hit rate, all-time cost and tokens, 7-day TTFT, generation speed, average step, and a 52-week activity heatmap. A taller card gives the day squares more room.
+- **Balance**: the remaining DeepSeek balance above the all-time total, in the picked currency.
+- **Turn line**: replaces the collapsed "Activity" label with `time · steps · thinking · words · compactions · tokens · tools · code · web · memory · images · vision · searches · created · +A -B · read · failed`. Counts sit in pairs around their symbol, `5 <think> 5742` and `1 <compact> 23k`. Click the row for the native details.
+- **Shell rows**: a shell call becomes `node · check public/chat-turns.js · +2`; click for the raw command and a cleaned list.
+- **Image previews**: Read File rows show a thumbnail and the path. Click for an inline preview, click again for fullscreen; an image smaller than the screen opens at 1:1. Right-click for Open, Reveal or Copy path. Missing files draw nothing.
+- **Day details**: click a heatmap square for date, cost, steps, TTFT, speed, tokens and the day's sessions.
+- **Currency**: costs stay USD in the database; the widget converts them with rates cached for six hours.
+- **Scope**: all projects, read-only. Aggregate numbers and session titles only; no prompts, no message text, no credentials.
 
-Open `presentation.html` for the pitch page with embedded screenshots (local-only; it is gitignored because of the embedded images).
+## Why a shell patch
 
-## Why this is a shell patch, not an extension
-
-OpenChamber SDK 2.8.1 exposes extensions only as `panel`, `page`, `statusSection`, `blocks`, `actions` and `commands`. There is no contribution slot for the new-session screen or the chat activity row, so an official extension cannot render there. This project injects two script tags into `web-dist/index.html` and copies the scripts and snapshots next to it. A chat opened in its own window loads a separate document (`mini-chat.html`), so the collector adds the chat-rows tag there too; the cost card stays out of that narrow window.
+OpenChamber SDK 2.8.x has no slot for the new-session screen or the chat activity row, so `collect.mjs` injects two script tags into `web-dist` and copies the widget next to them. A detached chat window loads `mini-chat.html`, so it gets the chat-row tag too.
 
 ## Install (Windows)
 
-Requirements: OpenChamber Electron 2.8.x launched at least once, Node.js 22.5+ on `PATH` (`node:sqlite`).
+Requires OpenChamber Electron 2.8.x opened once and Node 22.13+ (`node:sqlite`).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File <path>\och-home-stats\install.ps1
@@ -37,13 +33,11 @@ powershell -ExecutionPolicy Bypass -File <path>\och-home-stats\install.ps1
 
 If OpenChamber is installed outside `%LOCALAPPDATA%\Programs\@openchamberelectron`, pass `-WebDist <...\resources\web-dist>`.
 
-Then:
-
-1. `Settings -> Chat -> Activity -> Collapsed` — required for the turn line (native fold).
+1. `Settings -> Chat -> Activity -> Collapsed` — the turn line needs the native fold.
 2. Hard-reload the window: `Ctrl+Shift+R`.
 3. Check `%USERPROFILE%\.dsh\home-stats\collect.log` for `ok (v2) ... turns=...`.
 
-The installer writes `home-stats.js`, `chat-turns.js`, `home-stats-data.json`, `home-stats-turns.json` into `web-dist`, adds both script tags, and creates the scheduled task `dsh-och-home-stats`, which re-runs `collect.mjs` every minute through `wscript.exe` + `run-hidden.vbs` (no console window). The task also repairs the files and tags after an OpenChamber update replaces `web-dist`.
+The installer copies the widget, the snapshots and both scripts into `web-dist`, adds the tags, and registers the task `dsh-och-home-stats`. The task runs `collect.mjs` every minute through `wscript.exe` and `run-hidden.vbs` (no console), repairs the files after an OpenChamber update, and stops a run after five minutes.
 
 Uninstall:
 
@@ -51,28 +45,30 @@ Uninstall:
 powershell -ExecutionPolicy Bypass -File <path>\och-home-stats\uninstall.ps1
 ```
 
-It also removes the tag from `mini-chat.html` and restores the app's original 18 px sidebar hover strip in the minified bundle.
+It also removes the tag from `mini-chat.html` and restores the app's original 18 px sidebar hover strip.
 
 ## Data
 
 - `session_message`: duration, model steps, tokens, cost per turn.
-- `session_part`: tool names, words, created files, `+/−` from edit patches, read lines, searches; nested tools inside an `execute` script are counted too.
+- `session_part`: tool names, words, created files, `+/−` from edit patches, read lines, searches; nested tools inside `execute` are counted too.
 - Older OpenCode 1.x databases (`message` table) are detected; tool-level details need the `part` table.
-- Turn stats are written for the most recent 2000 turns.
+- Turn stats cover the latest 2000 turns.
+- The line is built from `/api/session/<id>/message` for the window's session and recomputed while a turn runs; the collector snapshot is the fallback for rows outside the loaded pages.
 
-## Settings location
+## Settings
 
-Both panels keep their state in `localStorage` of the OpenChamber webview: `och-home-stats-settings-v1` (home cards) and `och-turn-stats-settings-v2` (turn line). There is no export file; reset a panel from its own Settings.
+Both panels keep state in `localStorage` of the OpenChamber webview: `och-home-stats-settings-v1` (home cards) and `och-turn-stats-settings-v2` (turn line). Reset from each panel's own settings.
 
 ## Dev preview
 
 ```powershell
 node server.mjs
 ```
+
 - <http://127.0.0.1:47821/demo> — widget preview with real data
 - <http://127.0.0.1:47821/demo-desktop> — desktop draft mock
 - <http://127.0.0.1:47821/icons> — SVG icon pack (atom at 0.6 / 0.8 / 1.0)
-- <http://127.0.0.1:47821/presentation> — pitch page
+- <http://127.0.0.1:47821/presentation> — pitch page (local only, gitignored)
 
 ## Tests
 
@@ -89,19 +85,22 @@ Covers the shell-command classifier and the `index.html` script-tag patcher; no 
 | `stats.mjs` | read-only DB aggregation for the new-session widget |
 | `turns.mjs` | read-only per-turn activity aggregation |
 | `collect.mjs` | writes both snapshots and patches `web-dist` |
-| `public/home-stats.js` | new-session widget (shadow DOM) + settings |
-| `public/chat-turns.js` | turn line, settings panel, SVG icons |
+| `lib/shell-classify.mjs` | shell-command classifier used by the collector and its tests |
+| `lib/html-patch.mjs` | script-tag injection and refresh for `index.html` and `mini-chat.html` |
+| `public/home-stats.js` | new-session widget (shadow DOM) and settings |
+| `public/chat-turns.js` | turn line, live stats engine, settings panel, SVG icons |
 | `public/icon-pack.html` | SVG icon pack (`/icons`) |
 | `public/demo.html`, `public/demo-desktop.html` | standalone previews |
+| `test/` | `node --test` suite |
 | `server.mjs` | dev server only; not installed |
-| `run-hidden.vbs` | starts the collector with no console window |
-| `install.ps1`, `uninstall.ps1` | scheduled task + files lifecycle |
+| `run-hidden.vbs` | generated by the installer; starts the collector without a console |
+| `install.ps1`, `uninstall.ps1` | scheduled task and files lifecycle |
 
 ## Known limits
 
-- Tested on OpenChamber 2.8.1 / OpenCode 2.x. Older builds may lack the fold row (`data-row-key="fold:<turnId>"`) — the chat patch then does nothing while the new-session widget keeps working.
-- Older OpenChamber DOM without `[data-composer-bound]` / `data-prompt-history-search-owner` mounts the widget above the draft heading without the top/bottom pinning.
-- Shell row: the full command is read from the React part; if that internal lookup fails (another React version), the line falls back to the app's 120-character preview and the panel marks it as truncated. Complex here-strings are never split.
+- Tested on OpenChamber 2.8.x / OpenCode 2.x. Older builds may lack the fold row (`data-row-key="fold:<turnId>"`); the chat patch then does nothing while the new-session widget keeps working.
+- Older OpenChamber DOM without `[data-composer-bound]` or `data-prompt-history-search-owner` mounts the widget above the draft heading without the top and bottom pinning.
+- Shell rows read the full command from React internals; if that lookup fails, the row falls back to the app's 120-character preview and the panel marks it as truncated.
 - Image rows need an absolute path in the `read` input or a working `lastDirectory` for relative paths. Files over 12 MB and non-raster formats are skipped.
 - Settings are per webview profile; they do not sync between machines.
 - No npm dependencies: Node built-ins, PowerShell and Task Scheduler only.
