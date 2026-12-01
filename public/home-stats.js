@@ -47,6 +47,7 @@
       words: true,
       steps: true,
       thinking: true,
+      compactions: true,
       tools: true,
       code: true,
       web: true,

@@ -27,6 +27,7 @@
     ['words', 'Words'],
     ['steps', 'Steps'],
     ['thinking', 'Thinking'],
+    ['compactions', 'Compactions'],
     ['tools', 'Tools'],
     ['code', 'Code'],
     ['web', 'Web'],
@@ -641,6 +642,16 @@
         { d: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z' },
       ],
     },
+    compact: {
+      box: '0 0 24 24',
+      width: 1.5,
+      shapes: [
+        { d: 'M4 14h6v6' },
+        { d: 'M20 10h-6V4' },
+        { d: 'M14 10 21 3' },
+        { d: 'M3 21l7-7' },
+      ],
+    },
     image: {
       box: '0 0 24 24',
       width: 1.5,
@@ -758,7 +769,7 @@
         : `Turn ${fmtDuration(stats.durationMs)} · ${plural(stats.steps, 'model step', 'model steps')}`,
       `Tokens: ${fmtCompact(tokens.generated)} generated (out ${fmtCompact(tokens.output)}, reasoning ${fmtCompact(tokens.reasoning)}) · ${fmtCompact(tokens.input)} input · ${fmtCompact(tokens.cacheRead)} cache read`,
       `Tokens all: ${fmtCompact(tokens.total)}`,
-      `Tools: ${plural(stats.tools, 'call', 'calls')} · ${plural(stats.commands, 'command', 'commands')} · ${plural(stats.scripts, 'code run', 'code runs')} · ${plural(stats.web, 'web call', 'web calls')} · ${plural(stats.memory, 'memory call', 'memory calls')} · ${plural(stats.images, 'image', 'images')} · ${plural(stats.vision, 'image viewed', 'images viewed')} · ${plural(stats.reads, 'read', 'reads')} · ${plural(stats.searches, 'search', 'searches')}`,
+      `Tools: ${plural(stats.tools, 'call', 'calls')} · ${plural(stats.commands, 'command', 'commands')} · ${plural(stats.scripts, 'code run', 'code runs')} · ${plural(stats.web, 'web call', 'web calls')} · ${plural(stats.memory, 'memory call', 'memory calls')} · ${plural(stats.images, 'image', 'images')} · ${plural(stats.vision, 'image viewed', 'images viewed')} · ${plural(stats.compactions, 'compaction', 'compactions')} · ${plural(stats.reads, 'read', 'reads')} · ${plural(stats.searches, 'search', 'searches')}`,
       `Words: ${stats.words}`,
       `Files: ${plural(stats.changedFiles, 'changed file', 'changed files')} · +${stats.additions} -${stats.deletions} · read ${stats.readLines} lines in ${plural(stats.readFiles, 'file', 'files')}`,
     ];
@@ -787,6 +798,7 @@
     }
     if (show.steps && stats.steps) parts.push(iconSegment('foot', stats.steps, 'model steps'));
     if (show.thinking && stats.thinking) parts.push(iconSegment('think', stats.thinking, 'thinking blocks'));
+    if (show.compactions && stats.compactions) parts.push(iconSegment('compact', stats.compactions, 'compactions'));
     if (show.tools && stats.tools) parts.push(iconSegment('tools', stats.tools, 'tool calls'));
     if (show.code && stats.scripts) parts.push(iconSegment('code', stats.scripts, 'code runs'));
     if (show.web && stats.web) parts.push(iconSegment('globe', stats.web, 'web calls'));

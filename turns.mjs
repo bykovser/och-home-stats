@@ -121,6 +121,7 @@ function emptyStats(turn) {
     memory: 0,
     images: 0,
     vision: 0,
+    compactions: 0,
     words: 0,
     thinking: 0,
     failed: 0,
@@ -253,6 +254,7 @@ function applyPart(stats, part, changed, readFiles) {
 
 function finalizeTurn(turn, partsByMessage, now) {
   const stats = emptyStats(turn);
+  stats.compactions = num(turn.compactions);
   const changed = new Set();
   const readFiles = new Set();
   let completed = 0;
@@ -319,13 +321,18 @@ export function computeTurnStats() {
       const type = schema === 'v2' ? row.type : String(msg.role || '');
       const isUser = type === 'user';
       const isAssistant = type === 'assistant';
-      if (isUser || type === 'compaction') {
+      if (isUser) {
         current = {
           id: row.id,
           sessionID: row.session_id,
           start: num(msg.time?.created) || num(row.time_created),
           assistants: [],
         };
+        continue;
+      }
+      // A compaction belongs to the turn that just filled the context.
+      if (type === 'compaction') {
+        if (current) current.compactions = num(current.compactions) + 1;
         continue;
       }
       if (!isAssistant) continue;
