@@ -118,6 +118,8 @@
     .${SPAN_CLASS} .och-del,
     .${SPAN_CLASS} .och-fail { color: var(--status-error, #f25a5a); }
     .${SPAN_CLASS} .och-live { opacity: .75; }
+    .och-compact { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+    .och-compact-detail { color: var(--muted-foreground, #9a988f); }
     .och-turn-settings {
       flex: 0 0 auto;
       display: inline-flex !important;
@@ -770,6 +772,12 @@
       `Tokens: ${fmtCompact(tokens.generated)} generated (out ${fmtCompact(tokens.output)}, reasoning ${fmtCompact(tokens.reasoning)}) · ${fmtCompact(tokens.input)} input · ${fmtCompact(tokens.cacheRead)} cache read`,
       `Tokens all: ${fmtCompact(tokens.total)}`,
       `Tools: ${plural(stats.tools, 'call', 'calls')} · ${plural(stats.commands, 'command', 'commands')} · ${plural(stats.scripts, 'code run', 'code runs')} · ${plural(stats.web, 'web call', 'web calls')} · ${plural(stats.memory, 'memory call', 'memory calls')} · ${plural(stats.images, 'image', 'images')} · ${plural(stats.vision, 'image viewed', 'images viewed')} · ${plural(stats.compactions, 'compaction', 'compactions')} · ${plural(stats.reads, 'read', 'reads')} · ${plural(stats.searches, 'search', 'searches')}`,
+      ...(stats.compactions
+        ? [`Compactions: ${stats.compactions} · ${fmtCompact(stats.compactionWords)} words · ${fmtCompact(stats.compactionTokens)} tokens in summaries`]
+        : []),
+      ...(stats.shellSearches || stats.shellReads || stats.shellWrites
+        ? [`Shell internals: ${plural(stats.shellSearches, 'search', 'searches')} · ${plural(stats.shellReads, 'read', 'reads')} · ${plural(stats.shellWrites, 'write', 'writes')}`]
+        : []),
       `Words: ${stats.words}`,
       `Files: ${plural(stats.changedFiles, 'changed file', 'changed files')} · +${stats.additions} -${stats.deletions} · read ${stats.readLines} lines in ${plural(stats.readFiles, 'file', 'files')}`,
     ];
@@ -778,6 +786,22 @@
     if (stats.cost) lines.push(`Cost: $${Number(stats.cost).toFixed(6)}`);
     if (stats.model) lines.push(`Model: ${stats.model}`);
     return lines.join('\n');
+  }
+
+  function compactionSegment(stats) {
+    const wrap = document.createElement('span');
+    wrap.className = 'och-compact';
+    const words = Number(stats.compactionWords) || 0;
+    const tokens = Number(stats.compactionTokens) || 0;
+    const count = Number(stats.compactions) || 0;
+    wrap.title = `${count} compaction${count === 1 ? '' : 's'} · ${fmtCompact(words)} words · ${fmtCompact(tokens)} tokens in summaries`;
+    wrap.append(segment(String(count)));
+    const icon = svgIcon('compact', settings.icon);
+    if (icon) wrap.append(icon);
+    if (words || tokens) {
+      wrap.append(segment(`${fmtCompact(words)} words/${fmtCompact(tokens)} tokens`, 'och-compact-detail'));
+    }
+    return wrap;
   }
 
   function fill(span, stats) {
@@ -798,7 +822,7 @@
     }
     if (show.steps && stats.steps) parts.push(iconSegment('foot', stats.steps, 'model steps'));
     if (show.thinking && stats.thinking) parts.push(iconSegment('think', stats.thinking, 'thinking blocks'));
-    if (show.compactions && stats.compactions) parts.push(iconSegment('compact', stats.compactions, 'compactions'));
+    if (show.compactions && stats.compactions) parts.push(compactionSegment(stats));
     if (show.tools && stats.tools) parts.push(iconSegment('tools', stats.tools, 'tool calls'));
     if (show.code && stats.scripts) parts.push(iconSegment('code', stats.scripts, 'code runs'));
     if (show.web && stats.web) parts.push(iconSegment('globe', stats.web, 'web calls'));
