@@ -415,7 +415,9 @@
       overflow-x: auto;
       overflow-y: hidden;
       scrollbar-width: none;
+      cursor: grab;
     }
+    .heat-scroll.dragging { cursor: grabbing; user-select: none; }
     .heat-scroll::-webkit-scrollbar { display: none; }
     .months { display: grid; grid-template-columns: repeat(52, 12px); gap: 2px; font-size: 8px; color: var(--muted-foreground, #9a988f); height: 11px; margin-bottom: 4px; }
     .months span { overflow: visible; white-space: nowrap; }
@@ -805,6 +807,47 @@
           heatScroll.scrollLeft += delta;
         },
         { passive: false },
+      );
+
+      // Mouse drag pages the strip like a map: grab, pull, release. Touch keeps
+      // its native scroll.
+      let drag = null;
+      let suppressClick = false;
+      heatScroll.addEventListener('pointerdown', (event) => {
+        if (event.pointerType !== 'mouse' || event.button !== 0) return;
+        drag = { x: event.clientX, left: heatScroll.scrollLeft, moved: false };
+        heatScroll.classList.add('dragging');
+        heatScroll.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      });
+      heatScroll.addEventListener('pointermove', (event) => {
+        if (!drag) return;
+        const dx = event.clientX - drag.x;
+        if (Math.abs(dx) > 2) drag.moved = true;
+        heatScroll.scrollLeft = drag.left - dx;
+      });
+      const endDrag = (event) => {
+        if (!drag) return;
+        suppressClick = drag.moved;
+        drag = null;
+        heatScroll.classList.remove('dragging');
+        try {
+          heatScroll.releasePointerCapture(event.pointerId);
+        } catch {
+          // the pointer may already be gone
+        }
+      };
+      heatScroll.addEventListener('pointerup', endDrag);
+      heatScroll.addEventListener('pointercancel', endDrag);
+      heatScroll.addEventListener(
+        'click',
+        (event) => {
+          if (!suppressClick) return;
+          suppressClick = false;
+          event.preventDefault();
+          event.stopPropagation();
+        },
+        true,
       );
     }
     shadow.querySelectorAll('.heat .grid .cell[data-day]').forEach((cell) => {
