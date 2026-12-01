@@ -322,6 +322,7 @@
     .metric { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
     .metric .k { font-size: 10px; color: var(--muted-foreground, #9a988f); }
     .metric .v { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.metric[title], .big[title], .big small[title], .head[title], .day-hint[title] { cursor: help; }
     .timing { display: flex; gap: 12px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--border, var(--edge, #3a3a34)); }
     .timing .metric .v { color: var(--surface-elevated-foreground, #e9e7de); }
     .heat { display: flex; flex-direction: column; gap: 4px; }
@@ -497,7 +498,20 @@
     const timings = d7;
     const all = data.all || d30;
     const allTokens = all.input + all.output + all.reasoning + all.cacheRead + (all.cacheWrite || 0);
-    const allTitle = `input ${fmtTokens(all.input)} · output ${fmtTokens(all.output)} · reasoning ${fmtTokens(all.reasoning)} · cache read ${fmtTokens(all.cacheRead)} · cache write ${fmtTokens(all.cacheWrite || 0)}`;
+    const tip = {
+      costToday: 'Стоимость всех шагов модели за сегодня.',
+      steps: 'Сколько шагов модели выполнено сегодня.',
+      d7: 'Стоимость за последние 7 дней.',
+      d30: 'Стоимость за последние 30 дней.',
+      cache: 'Доля входных токенов, прочитанных из кэша. Выше — дешевле и быстрее.',
+      ttft: 'Среднее время до первого токена за 7 дней. Ниже — лучше.',
+      speed: 'Сгенерированных токенов в секунду за 7 дней.',
+      step: 'Средняя длительность одного шага модели за 7 дней.',
+      all: 'Стоимость и токены за всё время.',
+      activity: 'Дни с активностью и текущая серия подряд.',
+      day: 'Открыть детали дня: стоимость, шаги, TTFT, скорость, сессии.',
+    };
+    const allTitle = `${tip.all} input ${fmtTokens(all.input)} · output ${fmtTokens(all.output)} · reasoning ${fmtTokens(all.reasoning)} · cache read ${fmtTokens(all.cacheRead)} · cache write ${fmtTokens(all.cacheWrite || 0)}`;
     const showCost = homeSettings.cost !== false;
     const showAll = homeSettings.allTime !== false;
     const showTimings = homeSettings.timings !== false;
@@ -532,16 +546,16 @@
           <div class="card cost-card">
             <div class="cost-main">
               <div class="head"><span class="label">Cost</span><span class="sub">today</span></div>
-              <div class="big">${fmtMoney(t.cost)}<small>${fmtInt(t.calls)} steps</small></div>
+              <div class="big" title="${tip.costToday}">${fmtMoney(t.cost)}<small title="${tip.steps}">${fmtInt(t.calls)} steps</small></div>
               <div class="metrics">
-                <div class="metric"><span class="k">7 days</span><span class="v">${fmtMoney(d7.cost)}</span></div>
-                <div class="metric"><span class="k">30 days</span><span class="v">${fmtMoney(d30.cost)}</span></div>
-                <div class="metric"><span class="k">cache hit</span><span class="v">${cacheShare === null ? '—' : cacheShare + '%'}</span></div>
+                <div class="metric" title="${tip.d7}"><span class="k">7 days</span><span class="v">${fmtMoney(d7.cost)}</span></div>
+                <div class="metric" title="${tip.d30}"><span class="k">30 days</span><span class="v">${fmtMoney(d30.cost)}</span></div>
+                <div class="metric" title="${tip.cache}"><span class="k">cache hit</span><span class="v">${cacheShare === null ? '—' : cacheShare + '%'}</span></div>
               </div>
               ${showTimings ? `<div class="timing">
-                <div class="metric"><span class="k">TTFT · 7d</span><span class="v">${fmtMs(timings.ttftMs)}</span></div>
-                <div class="metric"><span class="k">speed</span><span class="v">${timings.tokPerSec ?? '—'} tok/s</span></div>
-                <div class="metric"><span class="k">step</span><span class="v">${fmtMs(timings.stepMs)}</span></div>
+                <div class="metric" title="${tip.ttft}"><span class="k">TTFT · 7d</span><span class="v">${fmtMs(timings.ttftMs)}</span></div>
+                <div class="metric" title="${tip.speed}"><span class="k">speed</span><span class="v">${timings.tokPerSec ?? '—'} tok/s</span></div>
+                <div class="metric" title="${tip.step}"><span class="k">step</span><span class="v">${fmtMs(timings.stepMs)}</span></div>
               </div>` : ''}
             </div>
             ${showAll ? `<div class="cost-total" title="${esc(allTitle)}">
@@ -553,9 +567,9 @@
           </div>` : ''}
           ${showActivity ? `
           <div class="card">
-            <div class="head"><span class="label">Activity</span><span class="sub">${fmtInt(data.activeDays)} active · ${data.streak}d streak</span></div>
+            <div class="head" title="${tip.activity}"><span class="label">Activity</span><span class="sub">${fmtInt(data.activeDays)} active · ${data.streak}d streak</span></div>
             <div class="heat">${heatmap(data)}</div>
-            <div class="legend"><span>less</span><span class="cell" data-l="0"></span><span class="cell" data-l="1"></span><span class="cell" data-l="2"></span><span class="cell" data-l="3"></span><span class="cell" data-l="5"></span><span>more</span><span class="day-hint">click a day</span></div>
+            <div class="legend"><span>less</span><span class="cell" data-l="0"></span><span class="cell" data-l="1"></span><span class="cell" data-l="2"></span><span class="cell" data-l="3"></span><span class="cell" data-l="5"></span><span>more</span><span class="day-hint" title="${tip.day}">click a day</span></div>
           </div>` : ''}
         </div>
         ${cardCount === 0 ? '<div class="empty">All cards are hidden. Open Settings to turn them back on.</div>' : ''}
