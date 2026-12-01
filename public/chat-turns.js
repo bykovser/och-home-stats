@@ -120,6 +120,7 @@
     .${SPAN_CLASS} .och-fail { color: var(--status-error, #f25a5a); }
     .${SPAN_CLASS} .och-live { opacity: .75; }
     .och-compact { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+    .${SPAN_CLASS} > .och-compact { display: inline-flex; align-items: center; vertical-align: middle; }
     .och-compact-detail { color: var(--muted-foreground, #9a988f); }
     .och-turn-settings {
       flex: 0 0 auto;
