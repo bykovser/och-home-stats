@@ -51,6 +51,45 @@
     thumbDays: 30,
   };
 
+  // Sample numbers for the settings preview: every counter is non-zero, so the
+  // panel shows each segment type that is switched on.
+  const PREVIEW_STATS = {
+    turnID: 'preview',
+    live: false,
+    durationMs: 182000,
+    words: 1240,
+    steps: 12,
+    thinking: 5,
+    compactions: 1,
+    compactionWords: 980,
+    compactionTokens: 3651,
+    tools: 18,
+    commands: 3,
+    scripts: 2,
+    web: 1,
+    memory: 1,
+    images: 1,
+    vision: 1,
+    searches: 3,
+    created: 1,
+    additions: 42,
+    deletions: 7,
+    readLines: 115,
+    readFiles: 3,
+    changedFiles: 2,
+    failed: 1,
+    cost: 0.031,
+    model: 'preview',
+    tokens: {
+      input: 24000,
+      output: 21000,
+      reasoning: 2000,
+      generated: 23000,
+      total: 47000,
+      cacheRead: 12000,
+    },
+  };
+
   function loadSettings() {
     try {
       const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
@@ -154,7 +193,7 @@
     .och-turn-settings-panel {
       position: fixed;
       z-index: 9999;
-      width: 286px;
+      width: min(860px, calc(100vw - 32px));
       max-height: 70vh;
       overflow: auto;
       padding: 10px 12px 12px;
@@ -193,9 +232,30 @@
       letter-spacing: .04em;
       text-transform: uppercase;
     }
+    .och-turn-settings-panel .och-set-preview {
+      margin: 2px 0 8px;
+      padding: 6px 8px;
+      border: 1px solid var(--edge, #3b3b34);
+      border-radius: 6px;
+      background: rgba(0, 0, 0, .14);
+    }
+    .och-turn-settings-panel .och-set-preview .och-turn-stats {
+      display: block;
+      overflow-x: auto;
+      overflow-y: hidden;
+      white-space: nowrap;
+      font-size: 11px;
+      line-height: 1.45;
+      scrollbar-width: thin;
+    }
+    .och-turn-settings-panel .och-set-preview .och-turn-stats .och-time { font-size: 13px; }
+    .och-turn-settings-panel .och-set-preview .och-turn-stats svg {
+      width: 12px !important;
+      height: 12px !important;
+    }
     .och-turn-settings-panel .och-set-grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
       grid-auto-rows: 22px;
       gap: 2px 10px;
       align-items: center;
@@ -215,12 +275,17 @@
       flex: 0 0 14px;
       accent-color: var(--primary, #7fb7d9);
     }
+    .och-turn-settings-panel .och-set-ranges {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 4px 16px;
+    }
     .och-turn-settings-panel .och-set-range {
       display: grid;
       grid-template-columns: 58px minmax(0, 1fr) 30px;
       align-items: center;
       gap: 6px;
-      margin: 4px 0;
+      margin: 0;
     }
     .och-turn-settings-panel .och-set-range input { width: 100%; margin: 0; accent-color: var(--primary, #7fb7d9); }
     .och-turn-settings-panel .och-set-range output { text-align: right; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
@@ -613,10 +678,6 @@
         {
           d: 'M10.2854 10.2851C7.6036 12.9669 4.40644 14.1179 3.14441 12.8559C1.88236 11.5938 3.03333 8.39663 5.71518 5.71481C8.39706 3.03297 11.5942 1.882 12.8562 3.14403C14.1182 4.40608 12.9673 7.60323 10.2854 10.2851Z',
         },
-        {
-          d: 'M8.86291 8.0002C8.86291 8.47549 8.47762 8.86087 8.00224 8.86087C7.52694 8.86087 7.1416 8.47549 7.1416 8.0002C7.1416 7.52485 7.52694 7.13953 8.00224 7.13953C8.47762 7.13953 8.86291 7.52485 8.86291 8.0002Z',
-          fill: true,
-        },
       ],
     },
     tools: {
@@ -799,7 +860,10 @@
     wrap.title = `${count} ${label}`;
     const icon = svgIcon(name, settings.icon);
     if (countFirst) wrap.append(String(count));
-    if (icon) wrap.append(icon);
+    if (icon) {
+      if (countFirst) icon.style.marginRight = '0';
+      wrap.append(icon);
+    }
     if (!countFirst) wrap.append(String(count));
     return wrap;
   }
@@ -845,7 +909,10 @@
     wrap.title = `${count} compaction${count === 1 ? '' : 's'} · ${fmtCompact(words)} words · ${fmtCompact(tokens)} tokens in summaries`;
     wrap.append(segment(String(count)));
     const icon = svgIcon('compact', settings.icon);
-    if (icon) wrap.append(icon);
+    if (icon) {
+      icon.style.marginRight = '0';
+      wrap.append(icon);
+    }
     return wrap;
   }
 
@@ -988,6 +1055,15 @@
     close.addEventListener('click', closeSettings);
     head.append(title, close);
 
+    const previewBox = document.createElement('div');
+    previewBox.className = 'och-set-preview';
+    const previewLine = document.createElement('span');
+    previewLine.className = SPAN_CLASS;
+    previewLine.setAttribute('aria-hidden', 'true');
+    previewBox.append(previewLine);
+    const renderPreview = () => fill(previewLine, PREVIEW_STATS);
+    renderPreview();
+
     const showLabel = document.createElement('div');
     showLabel.className = 'och-set-label';
     showLabel.textContent = 'Show';
@@ -1003,6 +1079,7 @@
         settings.show[key] = input.checked;
         saveSettings();
         ensureAll();
+        renderPreview();
       });
       const text = document.createElement('span');
       text.textContent = label;
@@ -1014,6 +1091,7 @@
     sizeLabel.className = 'och-set-label';
     sizeLabel.textContent = 'Sizes';
     const ranges = document.createElement('div');
+    ranges.className = 'och-set-ranges';
     for (const [key, label, min, max] of [
       ['font', 'Font', 12, 22],
       ['timeFont', 'Time', 14, 26],
@@ -1038,6 +1116,7 @@
         applySettingsVars();
         saveSettings();
         ensureAll();
+        renderPreview();
       });
       row.append(text, input, output);
       ranges.append(row);
@@ -1052,15 +1131,16 @@
       applySettingsVars();
       saveSettings();
       ensureAll();
+      renderPreview();
       closeSettings();
     });
 
-    panel.append(head, showLabel, grid, sizeLabel, ranges, reset);
+    panel.append(head, previewBox, showLabel, grid, sizeLabel, ranges, reset);
     document.body.append(panel);
     settingsPanel = panel;
 
     const rect = anchor.getBoundingClientRect();
-    const width = panel.offsetWidth || 286;
+    const width = panel.offsetWidth || 860;
     const height = panel.offsetHeight || 340;
     panel.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width))}px`;
     panel.style.top = `${Math.min(window.innerHeight - height - 8, rect.bottom + 6)}px`;
