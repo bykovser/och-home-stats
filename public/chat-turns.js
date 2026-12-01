@@ -726,25 +726,25 @@
     }
     .och-turn-settings-panel .och-set-grid {
       display: grid;
-      grid-template-columns: 1fr;
-      grid-auto-rows: 18px;
-      gap: 1px 0;
-      max-width: 240px;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      grid-template-rows: repeat(3, 19px);
+      grid-auto-flow: column;
+      gap: 0 10px;
     }
     .och-turn-settings-panel .och-set-check {
       display: flex;
       align-items: center;
       gap: 5px;
-      min-height: 18px;
+      min-height: 19px;
       min-width: 0;
-      font-size: 11px;
+      font-size: 11.5px;
       cursor: pointer;
     }
     .och-turn-settings-panel .och-set-check input {
-      width: 12px;
-      height: 12px;
+      width: 13px;
+      height: 13px;
       margin: 0;
-      flex: 0 0 12px;
+      flex: 0 0 13px;
       accent-color: var(--primary, #7fb7d9);
     }
     .och-turn-settings-panel .och-set-ranges {
