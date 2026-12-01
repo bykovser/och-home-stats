@@ -408,12 +408,22 @@
     .timing { display: flex; gap: 12px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--border, var(--edge, #3a3a34)); }
     .timing .metric .v { color: var(--surface-elevated-foreground, #e9e7de); }
     .heat { display: flex; flex-direction: column; gap: 4px; }
-    .months { display: grid; grid-template-columns: repeat(26, minmax(0, 1fr)); gap: 2px; font-size: 8px; color: var(--muted-foreground, #9a988f); margin-left: 13px; height: 11px; }
+    .heat-body { display: flex; gap: 2px; min-width: 0; }
+    .heat-scroll {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+      cursor: grab;
+    }
+    .heat-scroll.dragging { cursor: grabbing; user-select: none; }
+    .heat-scroll::-webkit-scrollbar { display: none; }
+    .months { display: grid; grid-template-columns: repeat(52, 12px); gap: 2px; font-size: 8px; color: var(--muted-foreground, #9a988f); height: 11px; margin-bottom: 4px; }
     .months span { overflow: visible; white-space: nowrap; }
-    .gridrow { display: flex; gap: 2px; align-items: stretch; }
-    .daylabels { display: grid; grid-template-rows: repeat(7, minmax(0, 1fr)); gap: 2px; width: 11px; flex: 0 0 11px; }
+    .daylabels { display: grid; grid-template-rows: repeat(7, 12px); gap: 2px; width: 11px; flex: 0 0 11px; margin-top: 15px; }
     .daylabels span { display: flex; align-items: center; justify-content: flex-end; font-size: 7px; line-height: 1; color: var(--muted-foreground, #9a988f); }
-    .grid { flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-template-columns: repeat(26, minmax(0, 1fr)); grid-template-rows: repeat(7, auto); gap: 2px; }
+    .grid { display: grid; grid-auto-flow: column; grid-template-columns: repeat(52, 12px); grid-template-rows: repeat(7, 12px); gap: 2px; }
     .cell { width: 100%; aspect-ratio: 1; border-radius: 2px; background: color-mix(in srgb, var(--border, var(--edge, #3a3a34)) 55%, transparent); }
     .cell[data-l="1"] { background: color-mix(in srgb, var(--chart-1, #7fb7d9) 22%, transparent); }
     .cell[data-l="2"] { background: color-mix(in srgb, var(--chart-1, #7fb7d9) 40%, transparent); }
@@ -446,7 +456,7 @@
     const end = new Date();
     end.setHours(0, 0, 0, 0);
     end.setDate(end.getDate() + (7 - ((end.getDay() + 6) % 7)) - 1);
-    const weeks = 26;
+    const weeks = 52;
     const start = new Date(end);
     start.setDate(start.getDate() - weeks * 7 + 1);
     const cells = [];
@@ -477,10 +487,7 @@
     }).join('')).join('');
     return `
       <div class="months">${months}</div>
-      <div class="gridrow">
-        <div class="daylabels"><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span>Sun</span></div>
-        <div class="grid">${columns}</div>
-      </div>
+      <div class="grid">${columns}</div>
     `;
   }
 
@@ -693,7 +700,12 @@
           ${showActivity ? `
           <div class="card">
             <div class="head" title="${tip.activity}"><span class="label">Activity</span><span class="sub">${fmtInt(data.activeDays)} active · ${data.streak}d streak</span></div>
-            <div class="heat">${heatmap(data)}</div>
+            <div class="heat">
+              <div class="heat-body">
+                <div class="daylabels"><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span>Sun</span></div>
+                <div class="heat-scroll">${heatmap(data)}</div>
+              </div>
+            </div>
             <div class="legend"><span>less</span><span class="cell" data-l="0"></span><span class="cell" data-l="1"></span><span class="cell" data-l="2"></span><span class="cell" data-l="3"></span><span class="cell" data-l="5"></span><span>more</span><span class="day-hint" title="${tip.day}">click a day</span></div>
           </div>` : ''}
         </div>
@@ -780,6 +792,64 @@
       }
     });
     const dayPop = shadow.querySelector('[data-day-pop]');
+    const heatScroll = shadow.querySelector('.heat-scroll');
+    if (heatScroll) {
+      // The strip carries a whole year and is wider than the card: open on the
+      // latest weeks, slide with Shift+wheel, and keep scrollbars invisible.
+      heatScroll.scrollLeft = heatScroll.scrollWidth;
+      heatScroll.addEventListener(
+        'wheel',
+        (event) => {
+          if (!event.shiftKey) return;
+          const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+          if (!delta) return;
+          event.preventDefault();
+          heatScroll.scrollLeft += delta;
+        },
+        { passive: false },
+      );
+
+      // Mouse drag pages the strip like a map: grab, pull, release. Touch keeps
+      // its native scroll.
+      let drag = null;
+      let suppressClick = false;
+      heatScroll.addEventListener('pointerdown', (event) => {
+        if (event.pointerType !== 'mouse' || event.button !== 0) return;
+        drag = { x: event.clientX, left: heatScroll.scrollLeft, moved: false };
+        heatScroll.classList.add('dragging');
+        heatScroll.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      });
+      heatScroll.addEventListener('pointermove', (event) => {
+        if (!drag) return;
+        const dx = event.clientX - drag.x;
+        if (Math.abs(dx) > 2) drag.moved = true;
+        heatScroll.scrollLeft = drag.left - dx;
+      });
+      const endDrag = (event) => {
+        if (!drag) return;
+        suppressClick = drag.moved;
+        drag = null;
+        heatScroll.classList.remove('dragging');
+        try {
+          heatScroll.releasePointerCapture(event.pointerId);
+        } catch {
+          // the pointer may already be gone
+        }
+      };
+      heatScroll.addEventListener('pointerup', endDrag);
+      heatScroll.addEventListener('pointercancel', endDrag);
+      heatScroll.addEventListener(
+        'click',
+        (event) => {
+          if (!suppressClick) return;
+          suppressClick = false;
+          event.preventDefault();
+          event.stopPropagation();
+        },
+        true,
+      );
+    }
     shadow.querySelectorAll('.heat .grid .cell[data-day]').forEach((cell) => {
       const open = () => {
         if (!dayPop) return;
