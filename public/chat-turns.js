@@ -1378,12 +1378,14 @@
     const tokens = Number(stats.compactionTokens) || 0;
     const count = Number(stats.compactions) || 0;
     wrap.title = `${count} compaction${count === 1 ? '' : 's'} · ${fmtCompact(words)} words · ${fmtCompact(tokens)} tokens in summaries`;
-    wrap.append(segment(String(count)));
     const icon = svgIcon('compact', settings.icon);
     if (icon) {
       icon.style.marginRight = '0';
       wrap.append(icon);
     }
+    // Symbol first, then how many tokens the summary took; the count of
+    // compactions stays in the tooltip.
+    wrap.append(segment(tokens ? fmtCompact(tokens) : String(count)));
     return wrap;
   }
 
