@@ -51,6 +51,8 @@ Uninstall:
 powershell -ExecutionPolicy Bypass -File <path>\och-home-stats\uninstall.ps1
 ```
 
+It also removes the tag from `mini-chat.html` and restores the app's original 18 px sidebar hover strip in the minified bundle.
+
 ## Data
 
 - `session_message`: duration, model steps, tokens, cost per turn.
