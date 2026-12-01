@@ -147,7 +147,6 @@
     loadedAt: 0,
     error: '',
   };
-  window.__ochChatTurns.engineStart = Date.now();
 
   const clientNum = (value) => {
     const n = Number(value);
@@ -478,32 +477,6 @@
     const turnID = client.aliases.get(id);
     return turnID ? client.turns.get(turnID) || null : null;
   }
-
-  // Diagnostics for the debug page: the live engine state, not user data.
-  window.__ochChatTurns.client = () => ({
-    session: client.sessionID,
-    turns: client.turns.size,
-    messages: client.messages.size,
-    pages: client.pages,
-    loading: client.loading,
-    loadedAt: client.loadedAt,
-    error: client.error,
-  });
-  window.__ochChatTurns.clientStats = (id) => {
-    const stats = clientTurnFor(id);
-    if (!stats) return null;
-    return {
-      turn: stats.sessionID,
-      steps: stats.steps,
-      words: stats.words,
-      tokens: stats.tokens.generated,
-      thinking: stats.thinking,
-      tools: stats.tools,
-      durationMs: stats.durationMs,
-      live: stats.live,
-    };
-  };
-  window.__ochChatTurns.engineEnd = Date.now();
 
   function pendingClientTurns() {
     const pending = [];
@@ -3433,35 +3406,6 @@
   }
 
 
-  function updateDebugDump() {
-    try {
-      if (typeof debugFlag !== 'function' || !debugFlag()) return;
-      let pre = document.getElementById('och-debug-dump');
-      if (!pre) {
-        pre = document.createElement('pre');
-        pre.id = 'och-debug-dump';
-        pre.style.cssText =
-          'position:fixed;left:0;bottom:0;z-index:99999;max-height:60vh;overflow:auto;margin:0;padding:8px;' +
-          'background:#000;color:#0f0;font:11px/1.35 monospace;white-space:pre-wrap';
-        document.body.append(pre);
-      }
-      const lines = [
-        'engine=' + String(window.__ochChatTurns.engineStart || 'none') + '/' + String(window.__ochChatTurns.engineEnd || 'none'),
-        'client=' + JSON.stringify(window.__ochChatTurns.client()),
-      ];
-      for (const row of [...document.querySelectorAll(ROW_SELECTOR)].slice(0, 3)) {
-        const id = (row.getAttribute('data-row-key') || '').slice(5);
-        const span = row.querySelector(`.${SPAN_CLASS}`);
-        lines.push('--- ' + id);
-        lines.push('line=' + (span ? span.textContent : '(none)'));
-        lines.push('stats=' + JSON.stringify(window.__ochChatTurns.clientStats(id)));
-      }
-      pre.textContent = lines.join('\n');
-    } catch {
-      // diagnostics never break the line
-    }
-  }
-
   function ensureAll() {
     try {
       runEnsureAll();
@@ -3469,7 +3413,6 @@
       window.__ochChatTurns.error = error instanceof Error ? error.message : String(error);
     }
     void ensureClientStats();
-    updateDebugDump();
   }
 
   function runEnsureAll() {
@@ -3645,14 +3588,6 @@
     }, CLIENT_LIVE_TICK_MS);
     schedule();
   }
-
-  const debugFlag = () => {
-    try {
-      return new URLSearchParams(location.search).has('ochdebug') || localStorage.getItem('och-debug') === '1';
-    } catch {
-      return false;
-    }
-  };
 
   if (document.body) start();
   else document.addEventListener('DOMContentLoaded', start, { once: true });
