@@ -22,7 +22,7 @@
 
   const HOME_SETTINGS_KEY = 'och-home-stats-settings-v1';
   const TURN_SETTINGS_KEY = 'och-turn-stats-settings-v2';
-  const HOME_DEFAULTS = { cost: true, allTime: true, timings: true, activity: true, currency: 'USD' };
+  const HOME_DEFAULTS = { cost: true, allTime: true, timings: true, activity: true, balance: true, currency: 'USD' };
   // Symbols only needed when Intl has no narrow symbol for the code.
   const CURRENCY_SYMBOLS = {
     USD: '$', EUR: '€', GBP: '£', RUB: '₽', JPY: '¥', CNY: '¥', KZT: '₸', UAH: '₴',
@@ -149,6 +149,14 @@
     const rate = fxRate(code);
     if (rate === null) return fmtUsd(n);
     return formatMoney(n * rate, code);
+  };
+
+  // Provider balance comes in its own currency (DeepSeek bills in CNY), so it
+  // is shown as returned rather than converted.
+  const fmtBalance = (balance) => {
+    if (!balance || !Number.isFinite(Number(balance.total))) return '—';
+    const code = String(balance.currency || 'CNY').toUpperCase();
+    return formatMoney(Number(balance.total), code);
   };
   const fmtTokens = (n) => {
     if (!Number.isFinite(n)) return '—';
@@ -377,6 +385,9 @@
     .cost-main { flex: 1 1 auto; min-width: 0; }
     .cost-total { flex: 0 0 auto; min-width: 126px; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; text-align: right; border-left: 1px solid var(--border, var(--edge, #3a3a34)); padding-left: 14px; }
     .total-cost { font-size: 22px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.balance-cost { font-size: 27px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.balance-label { margin-top: 1px; font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted-foreground, #9a988f); font-weight: 600; }
+.side-sep { display: block; width: 100%; height: 1px; margin: 8px 0; background: var(--border, var(--edge, #3a3a34)); }
     .total-label { margin-top: 1px; font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted-foreground, #9a988f); font-weight: 600; }
     .total-value { margin-top: 6px; font-size: 30px; font-weight: 650; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
     .total-unit { margin-top: 2px; font-size: 10px; color: var(--muted-foreground, #9a988f); }
@@ -579,6 +590,8 @@
     const allTitle = `${tip.all} input ${fmtTokens(all.input)} · output ${fmtTokens(all.output)} · reasoning ${fmtTokens(all.reasoning)} · cache read ${fmtTokens(all.cacheRead)} · cache write ${fmtTokens(all.cacheWrite || 0)}`;
     const showCost = homeSettings.cost !== false;
     const showAll = homeSettings.allTime !== false;
+    const showBalance =
+      homeSettings.balance !== false && Boolean(data.balance) && Number.isFinite(Number(data.balance?.total));
     const showTimings = homeSettings.timings !== false;
     const showActivity = homeSettings.activity !== false;
     const cardCount = (showCost ? 1 : 0) + (showActivity ? 1 : 0);
@@ -626,6 +639,7 @@
             <div class="settings-title"><span>Home stats</span><button type="button" data-settings-close aria-label="Close">×</button></div>
             ${option('cost', 'Cost card')}
             ${option('allTime', 'All-time block')}
+            ${option('balance', 'Balance')}
             ${option('timings', 'TTFT / speed / step')}
             ${option('activity', 'Activity heatmap')}
             ${currencySelect}
@@ -653,11 +667,14 @@
                 <div class="metric" title="${tip.step}"><span class="k">step</span><span class="v">${fmtMs(timings.stepMs)}</span></div>
               </div>` : ''}
             </div>
-            ${showAll ? `<div class="cost-total" title="${esc(allTitle)}">
-              <span class="total-cost">${fmtMoney(all.cost)}</span>
+            ${showAll || showBalance ? `<div class="cost-total" title="${esc(showBalance ? `DeepSeek balance ${fmtBalance(data.balance)}` : allTitle)}">
+              ${showBalance ? `<span class="balance-cost">${fmtBalance(data.balance)}</span>
+              <span class="balance-label">balance</span>` : ''}
+              ${showBalance && showAll ? '<span class="side-sep"></span>' : ''}
+              ${showAll ? `<span class="total-cost">${fmtMoney(all.cost)}</span>
               <span class="total-label">all time</span>
               <span class="total-value">${fmtTokens(allTokens)}</span>
-              <span class="total-unit">tokens</span>
+              <span class="total-unit">tokens</span>` : ''}
             </div>` : ''}
           </div>` : ''}
           ${showActivity ? `

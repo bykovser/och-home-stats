@@ -10,7 +10,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 import { computeSummary } from './stats.mjs';
+import { DB_PATH } from './stats.mjs';
 import { computeTurnStats } from './turns.mjs';
 
 const argValue = (name, fallback) => {
@@ -239,6 +241,67 @@ function readPreviousData() {
   }
 }
 
+// Remaining provider balance. The key lives in OpenCode's credential table and
+// never leaves this process: only the numbers go into the snapshot.
+const BALANCE_MAX_AGE_MS = 10 * 60 * 1000;
+const BALANCE_TIMEOUT_MS = 6000;
+
+function readDeepSeekKey() {
+  try {
+    const db = new DatabaseSync(DB_PATH, { readOnly: true, timeout: 3000 });
+    const row = db
+      .prepare(
+        "SELECT value FROM credential WHERE integration_id = 'deepseek' AND active = 1 ORDER BY time_updated DESC LIMIT 1",
+      )
+      .get();
+    db.close();
+    if (!row || typeof row.value !== 'string') return '';
+    const parsed = JSON.parse(row.value);
+    const key = typeof parsed?.key === 'string' ? parsed.key.trim() : '';
+    return key.startsWith('sk-') ? key : '';
+  } catch {
+    return '';
+  }
+}
+
+async function loadBalance(previous) {
+  if (
+    previous &&
+    Number(previous.fetchedAt) > 0 &&
+    Date.now() - Number(previous.fetchedAt) < BALANCE_MAX_AGE_MS
+  ) {
+    return previous;
+  }
+  const key = readDeepSeekKey();
+  if (!key) return previous || null;
+  let timer = 0;
+  try {
+    const controller = new AbortController();
+    timer = setTimeout(() => controller.abort(), BALANCE_TIMEOUT_MS);
+    const response = await fetch('https://api.deepseek.com/user/balance', {
+      headers: { authorization: `Bearer ${key}`, accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (!response.ok) return previous || null;
+    const json = await response.json();
+    const info = Array.isArray(json?.balance_infos) ? json.balance_infos[0] : null;
+    if (!info) return previous || null;
+    return {
+      available: json.is_available !== false,
+      currency: String(info.currency || 'CNY').toUpperCase(),
+      total: Number(info.total_balance) || 0,
+      granted: Number(info.granted_balance) || 0,
+      toppedUp: Number(info.topped_up_balance) || 0,
+      fetchedAt: Date.now(),
+      source: 'deepseek',
+    };
+  } catch {
+    return previous || null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 if (!fs.existsSync(webDist)) {
   fail(`web-dist not found: ${webDist}`);
   process.exit(1);
@@ -297,6 +360,8 @@ try {
   const previous = readPreviousData();
   const fx = await loadFx(previous && previous.fx);
   if (fx) summary.fx = fx;
+  const balance = await loadBalance(previous && previous.balance);
+  if (balance) summary.balance = balance;
   const payload = JSON.stringify(summary);
   writeAtomic(dataPath, payload);
   fs.copyFileSync(sourceWidget, widgetPath);
@@ -334,7 +399,7 @@ try {
   widenSidebarPeek();
 
   log(
-    `ok schema=${summary.schema || '?'} days=${summary.days.length} today=${summary.today.calls} calls d7=${summary.d7.calls} cost30=${summary.d30.cost} bytes=${payload.length} turns=${turnsSummary?.count || 0} turnsBytes=${turnsBytes} fx=${summary.fx ? summary.fx.source : 'none'}`,
+    `ok schema=${summary.schema || '?'} days=${summary.days.length} today=${summary.today.calls} calls d7=${summary.d7.calls} cost30=${summary.d30.cost} bytes=${payload.length} turns=${turnsSummary?.count || 0} turnsBytes=${turnsBytes} fx=${summary.fx ? summary.fx.source : 'none'} balance=${summary.balance ? `${summary.balance.total} ${summary.balance.currency}` : 'none'}`,
   );
   console.log(
     `[och-home-stats] ok (${summary.schema || '?'}): today ${summary.today.calls} steps, $${summary.today.cost.toFixed(2)}; d7 ${summary.d7.calls} steps; d30 $${summary.d30.cost.toFixed(2)}; turns ${turnsSummary?.count || 0}`,
