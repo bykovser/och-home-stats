@@ -2689,6 +2689,14 @@
 
 
   function ensureAll() {
+    try {
+      runEnsureAll();
+    } catch (error) {
+      window.__ochChatTurns.error = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  function runEnsureAll() {
     const rows = document.querySelectorAll(ROW_SELECTOR);
     let applied = 0;
     for (const row of rows) {
@@ -2765,10 +2773,17 @@
     if (loading) return;
     if (!force && Date.now() - fetchedAt < REFRESH_MS - 5000) return;
     loading = true;
+    let timedOut = 0;
     try {
-      const response = await fetch(`${STATS_URL}?t=${Date.now()}`, { cache: 'no-store' });
+      const controller = new AbortController();
+      timedOut = window.setTimeout(() => controller.abort(), 8000);
+      const response = await fetch(`${STATS_URL}?t=${Date.now()}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
       if (!response.ok) {
-        if (response.status === 404) {
+        // A 404 while the snapshot is being written must not wipe good data.
+        if (response.status === 404 && !Object.keys(turns).length) {
           turns = {};
           aliases = {};
           generatedAt = 0;
@@ -2793,6 +2808,7 @@
       window.__ochChatTurns.error = error instanceof Error ? error.message : String(error);
       scheduleRetry();
     } finally {
+      clearTimeout(timedOut);
       loading = false;
     }
   }
@@ -2840,6 +2856,10 @@
     observer.observe(document.body, { childList: true, subtree: true });
     window.addEventListener('resize', schedule);
     window.addEventListener('scroll', schedule, true);
+    // A re-render can drop our nodes without a mutation we catch in time, and
+    // a missed pass used to mean "native until reload". A cheap heartbeat
+    // re-applies the line within a couple of seconds.
+    setInterval(() => schedule(), 2000);
     schedule();
   }
 
