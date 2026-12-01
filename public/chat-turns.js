@@ -726,9 +726,8 @@
     }
     .och-turn-settings-panel .och-set-grid {
       display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-      grid-template-rows: repeat(3, 19px);
-      grid-auto-flow: column;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      grid-auto-rows: 19px;
       gap: 0 10px;
     }
     .och-turn-settings-panel .och-set-check {
