@@ -59,6 +59,8 @@ powershell -ExecutionPolicy Bypass -File <path>\och-home-stats\uninstall.ps1
 
 Both panels keep their state in `localStorage` of the OpenChamber webview: `och-home-stats-settings-v1` (home cards) and `och-turn-stats-settings-v2` (turn line).
 
+**Portable copy:** open the new-session screen (`Ctrl+N`) -> **Settings** -> **Export**; the file `och-interface-settings.json` contains both keys. **Import** on another machine reads it back and reloads. A ready-to-share copy with defaults is in [`settings/och-interface-settings.json`](settings/och-interface-settings.json); details in [`settings/README.md`](settings/README.md).
+
 ## Dev preview
 
 ```powershell
@@ -79,6 +81,8 @@ node server.mjs
 | `collect.mjs` | writes both snapshots and patches `web-dist` |
 | `public/home-stats.js` | new-session widget (shadow DOM) + settings |
 | `public/chat-turns.js` | turn line, settings panel, SVG icons |
+| `settings/och-interface-settings.json` | portable home + turn-line settings |
+| `settings/README.md` | export/import instructions for another machine or agent |
 | `public/icon-pack.html` | SVG icon pack (`/icons`) |
 | `presentation.html` | self-contained pitch page |
 | `public/demo.html`, `public/demo-desktop.html` | standalone previews |
