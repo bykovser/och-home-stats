@@ -8,7 +8,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 export const DB_PATH = process.env.OPENCODE_DB || path.join(os.homedir(), '.local', 'share', 'opencode', 'opencode.db');
-export const HEATMAP_DAYS = 182;
+export const HEATMAP_DAYS = 364;
 
 const pad = (n) => String(n).padStart(2, '0');
 const dayKey = (ms) => {
