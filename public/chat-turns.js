@@ -798,9 +798,6 @@
     wrap.append(segment(String(count)));
     const icon = svgIcon('compact', settings.icon);
     if (icon) wrap.append(icon);
-    if (words || tokens) {
-      wrap.append(segment(`${fmtCompact(words)} words/${fmtCompact(tokens)} tokens`, 'och-compact-detail'));
-    }
     return wrap;
   }
 
@@ -815,14 +812,15 @@
       const duration = segment(fmtDuration(stats.durationMs), 'och-time');
       parts.push(duration);
     }
-    const generated = Number(stats.tokens?.generated) || 0;
-    if (show.tokens && generated) parts.push(segment(fmtCompact(generated)));
-    if (show.words && stats.words) {
-      parts.push(segment(`${fmtCompact(stats.words)} ${stats.words === 1 ? 'word' : 'words'}`));
-    }
+    // Order: steps, thinking blocks, compaction, words, tokens, tools, ...
     if (show.steps && stats.steps) parts.push(iconSegment('foot', stats.steps, 'model steps'));
     if (show.thinking && stats.thinking) parts.push(iconSegment('think', stats.thinking, 'thinking blocks'));
     if (show.compactions && stats.compactions) parts.push(compactionSegment(stats));
+    const generated = Number(stats.tokens?.generated) || 0;
+    if (show.words && stats.words) {
+      parts.push(segment(`${fmtCompact(stats.words)} ${stats.words === 1 ? 'word' : 'words'}`));
+    }
+    if (show.tokens && generated) parts.push(segment(fmtCompact(generated)));
     if (show.tools && stats.tools) parts.push(iconSegment('tools', stats.tools, 'tool calls'));
     if (show.code && stats.scripts) parts.push(iconSegment('code', stats.scripts, 'code runs'));
     if (show.web && stats.web) parts.push(iconSegment('globe', stats.web, 'web calls'));
