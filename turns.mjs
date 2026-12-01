@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { DB_PATH } from './stats.mjs';
 
 const MAX_TURNS = 2000;
+const IMAGE_EXT_RE = /\.(?:jpe?g|png|webp|gif|avif|bmp)$/i;
 
 function num(value) {
   const n = Number(value);
@@ -119,6 +120,7 @@ function emptyStats(turn) {
     web: 0,
     memory: 0,
     images: 0,
+    vision: 0,
     words: 0,
     thinking: 0,
     failed: 0,
@@ -150,10 +152,12 @@ function classifyTool(stats, name, nested = false) {
     tool.startsWith('clover') ||
     tool === 'generate_image' ||
     tool === 'generate_video' ||
-    tool.includes('image_analysis') ||
     tool === 'openchamber_image'
   ) {
     stats.images += 1;
+  }
+  if (tool.includes('image_analysis') || tool === 'vision' || tool === 'analyze_image') {
+    stats.vision += 1;
   }
   if (
     tool === 'webfetch' ||
@@ -236,6 +240,7 @@ function applyPart(stats, part, changed, readFiles) {
     stats.reads += 1;
     const key = pathKey(filePath(input));
     if (key) readFiles.add(key);
+    if (ok && IMAGE_EXT_RE.test(String(filePath(input) || ''))) stats.vision += 1;
     if (ok) {
       const text = state.content;
       const lines = Array.isArray(text)

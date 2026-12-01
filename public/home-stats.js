@@ -22,7 +22,24 @@
 
   const HOME_SETTINGS_KEY = 'och-home-stats-settings-v1';
   const TURN_SETTINGS_KEY = 'och-turn-stats-settings-v2';
-  const HOME_DEFAULTS = { cost: true, allTime: true, timings: true, activity: true };
+  const HOME_DEFAULTS = { cost: true, allTime: true, timings: true, activity: true, currency: 'USD' };
+  // Symbols only needed when Intl has no narrow symbol for the code.
+  const CURRENCY_SYMBOLS = {
+    USD: '$', EUR: '€', GBP: '£', RUB: '₽', JPY: '¥', CNY: '¥', KZT: '₸', UAH: '₴',
+    BYN: 'Br', TRY: '₺', GEL: '₾', AMD: '֏', AZN: '₼', ILS: '₪', AED: 'AED', INR: '₹',
+    KRW: '₩', SGD: 'S$', CHF: 'CHF', PLN: 'zł', CZK: 'Kč', SEK: 'kr', NOK: 'kr',
+    DKK: 'kr', HUF: 'Ft', RON: 'lei', BGN: 'лв', BRL: 'R$', CAD: 'C$', AUD: 'A$',
+    NZD: 'NZ$', ZAR: 'R', MXN: 'MX$', THB: '฿', VND: '₫', IDR: 'Rp', MYR: 'RM',
+    PHP: '₱', UZS: "so'm", KGS: 'som',
+  };
+  // Curated: the usual suspects first, the rest only if the API returns them.
+  const CURRENCY_CHOICES = [
+    'USD', 'EUR', 'RUB', 'GBP', 'CNY', 'JPY', 'KZT', 'UAH', 'BYN', 'TRY',
+    'GEL', 'AMD', 'AZN', 'UZS', 'KGS', 'ILS', 'AED', 'INR', 'KRW', 'SGD',
+    'CHF', 'PLN', 'CZK', 'SEK', 'NOK', 'DKK', 'HUF', 'RON', 'BGN', 'BRL',
+    'CAD', 'AUD', 'NZD', 'ZAR', 'MXN', 'THB', 'VND', 'IDR', 'MYR', 'PHP',
+  ];
+
   const TURN_DEFAULTS = {
     show: {
       duration: true,
@@ -84,13 +101,54 @@
     }
   `;
 
-  const fmtMoney = (n) => {
+  const fmtUsd = (n) => {
     if (!Number.isFinite(n)) return '—';
     if (n === 0) return '$0.00';
     if (n >= 100) return '$' + n.toFixed(0);
     if (n >= 1) return '$' + n.toFixed(2);
     if (n >= 0.01) return '$' + n.toFixed(3);
     return '$' + n.toFixed(4);
+  };
+
+  // Costs are stored in USD. The collector bakes daily rates into the data
+  // file, so the widget only multiplies and formats.
+  function fxRate(code) {
+    if (!code || code === 'USD') return 1;
+    const rates = data && data.fx && data.fx.rates;
+    const rate = rates && Number(rates[code]);
+    return Number.isFinite(rate) && rate > 0 ? rate : null;
+  }
+
+  function moneyDigits(value) {
+    const abs = Math.abs(value);
+    if (abs >= 100) return 0;
+    if (abs >= 1) return 2;
+    if (abs >= 0.01) return 3;
+    return 4;
+  }
+
+  function formatMoney(value, code) {
+    const digits = moneyDigits(value);
+    try {
+      return new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: code,
+        currencyDisplay: 'narrowSymbol',
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+      }).format(value);
+    } catch {
+      const symbol = CURRENCY_SYMBOLS[code] || code + ' ';
+      return `${symbol}${value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+    }
+  }
+
+  const fmtMoney = (n) => {
+    if (!Number.isFinite(n)) return '—';
+    const code = (homeSettings.currency || 'USD').toUpperCase();
+    const rate = fxRate(code);
+    if (rate === null) return fmtUsd(n);
+    return formatMoney(n * rate, code);
   };
   const fmtTokens = (n) => {
     if (!Number.isFinite(n)) return '—';
@@ -284,6 +342,13 @@
     .set-import:hover { background: color-mix(in srgb, var(--foreground, #e9e7de) 8%, transparent); }
     .set-opt { display: flex; align-items: center; gap: 7px; min-height: 22px; padding: 2px 0; font-size: 12px; color: var(--foreground, #e9e7de); cursor: pointer; }
     .set-opt input { width: 14px; height: 14px; margin: 0; flex: 0 0 14px; accent-color: var(--chart-1, #7fb7d9); }
+    .set-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--foreground, #e9e7de); }
+    .set-row select {
+      max-width: 132px; padding: 2px 6px; border-radius: 6px; font: inherit; font-size: 12px;
+      color: var(--foreground, #e9e7de); background: var(--surface-muted, rgba(255, 255, 255, .06));
+      border: 1px solid var(--border, var(--edge, #3a3a34)); cursor: pointer;
+    }
+    .set-note { margin-top: 4px; font-size: 10px; line-height: 1.35; color: var(--muted-foreground, #9a988f); }
     .day-pop { position: fixed; z-index: 20; width: 224px; max-height: 70vh; overflow: auto; padding: 10px 12px; border: 1px solid var(--border, var(--edge, #3a3a34)); border-radius: 10px; background: var(--surface-elevated, #24241f); color: var(--foreground, #e9e7de); box-shadow: 0 14px 34px rgba(0,0,0,.4); font-size: 12px; }
     .day-pop[hidden] { display: none; }
     .day-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-weight: 700; font-size: 12px; }
@@ -520,6 +585,34 @@
     const cardsClass = cardCount === 1 ? ' single' : cardCount === 0 ? ' empty' : '';
     const option = (key, label) =>
       `<label class="set-opt"><input type="checkbox" data-opt="${key}" ${homeSettings[key] !== false ? 'checked' : ''}><span>${label}</span></label>`;
+    const currencyCode = (homeSettings.currency || 'USD').toUpperCase();
+    const rates = (data.fx && data.fx.rates) || null;
+    const currencyChoices = CURRENCY_CHOICES.filter(
+      (code) => code === 'USD' || (rates && Number(rates[code]) > 0),
+    );
+    if (!currencyChoices.includes(currencyCode)) currencyChoices.push(currencyCode);
+    const currencySelect = `<label class="set-row"><span>Currency</span><select data-currency>${currencyChoices
+      .map((code) => `<option value="${code}"${code === currencyCode ? ' selected' : ''}>${code}</option>`)
+      .join('')}</select></label>`;
+    const fxNote = (() => {
+      if (!rates) return 'No rates yet: costs show in USD until the collector fetches them.';
+      const rate = currencyCode === 'USD' ? 1 : Number(rates[currencyCode]);
+      const digits = rate >= 10 ? 2 : rate >= 1 ? 3 : 4;
+      const head = Number.isFinite(rate) && rate > 0
+        ? `1 USD = ${rate.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${currencyCode}`
+        : 'rate unavailable';
+      const extra = [];
+      if (data.fx.date) extra.push(`rates ${data.fx.date}`);
+      const stamp = Number(data.fx.fetchedAt);
+      if (stamp > 0) {
+        const hours = Math.round((Date.now() - stamp) / 3600000);
+        extra.push(hours < 1 ? 'fetched just now' : `fetched ${hours}h ago`);
+      }
+      if (data.fx.stale) extra.push('stale, last good rates');
+      const title = [head, data.fx.source ? `source ${data.fx.source}` : null, ...extra].filter(Boolean).join(' · ');
+      const short = [head, data.fx.source].filter(Boolean).join(' · ');
+      return `<span title="${esc(title)}">${esc(short)}</span>`;
+    })();
     shadow.innerHTML = `
       <style>${STYLE}</style>
       <div class="wrap">
@@ -535,6 +628,8 @@
             ${option('allTime', 'All-time block')}
             ${option('timings', 'TTFT / speed / step')}
             ${option('activity', 'Activity heatmap')}
+            ${currencySelect}
+            <div class="set-note">${fxNote}</div>
             <div class="set-io">
               <button type="button" data-export>Export</button>
               <label class="set-import">Import<input type="file" data-import accept="application/json" hidden></label>
@@ -598,6 +693,13 @@
         settingsOpen = true;
         render();
       });
+    });
+    shadow.querySelector('[data-currency]')?.addEventListener('change', (event) => {
+      event.stopPropagation();
+      homeSettings.currency = String(event.currentTarget.value || 'USD').toUpperCase();
+      saveHomeSettings();
+      settingsOpen = true;
+      render();
     });
     shadow.querySelector('[data-export]')?.addEventListener('click', (event) => {
       event.preventDefault();

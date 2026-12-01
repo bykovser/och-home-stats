@@ -11,18 +11,20 @@ Cost, activity and LLM-timing strip on OpenChamber's **new-session** screen, plu
 ## What it shows
 
 - **New-session screen** (`Ctrl+N`): cost today / 7 days / 30 days, cache-hit share, all-time cost and tokens, 7-day TTFT, generation speed, average model step, and a 26-week activity heatmap.
-- **Chat turn line**: OpenChamber folds a turn's activity (Settings -> Chat -> Activity -> Collapsed); this patch replaces the generic "Activity" label with `time · generated tokens · words · steps · think · tools · code · web · memory · images · searches · created · +A -B · read lines in files · failed`. Click the row to expand the original thinking/shell/tool rows.
+- **Chat turn line**: OpenChamber folds a turn's activity (Settings -> Chat -> Activity -> Collapsed); this patch replaces the generic "Activity" label with `time · generated tokens · words · steps · think · tools · code · web · memory (brain) · images · vision (eye) · searches · created · +A -B · read lines in files · failed`. Click the row to expand the original thinking/shell/tool rows. Works in the main window and in a chat opened in its own window (`mini-chat.html`).
 - **Shell rows**: a shell call collapses to a semantic line such as `node · check public/chat-turns.js · +2`, with known UTF-8/setup prefixes stripped and simple `$f = "..."` variables resolved to their paths. Click the line for the full raw command, a numbered cleaned list and `UTF-8 setup hidden`; `[IO.File]::...`, `[int]` and other real bracket syntax stay untouched. Complex here-strings fall back to the raw command instead of guessing.
 - **Image previews**: Read File rows for `jpg/png/webp/gif/avif/bmp` get a 64×36 thumbnail; click it for a larger inline preview. Bytes are fetched lazily (only when a thumbnail is visible or opened), downscaled for the thumbnail, capped at 12 MB and two parallel requests, so a long chat does not fetch every screenshot at once.
 - **Day details**: click a heatmap square for date, cost, steps, TTFT, speed, generated tokens and the day's sessions (title, cost, steps; top 8 plus "+N more"). Click a session row to open it; drag it into the composer to insert its title. Empty days say "No activity".
-- **Settings**: bold `Settings` button on the new-session screen (Cost card, all-time block, timings, heatmap), and a gear on every turn line (segments to show, font/time/icon sizes).
+- **Wider sidebar hover**: with the left sidebar hidden, OpenChamber opens it when the pointer is within 18 px of the left edge; `collect.mjs` rewrites that constant to `×3` (54 px) in the minified `assets/main-*.js`, found by code shape so it survives minifier renames. The factor is `PEEK_EDGE_FACTOR` in `collect.mjs`; re-running the collector retunes it in place. A reload is needed for it to take effect.
+- **Currency**: Settings → Currency converts every cost from the USD values the database stores. Rates are fetched by the collector at most every 6 hours from `open.er-api.com` (fallbacks: `frankfurter.app`, then `fawazahmed0` on jsDelivr), cached in `home-stats-data.json` under `fx`, and reused when the network or the API is down. The page itself makes no external requests, so no CORS or web-access permission is involved.
+- **Settings**: bold `Settings` button on the new-session screen (Cost card, all-time block, timings, heatmap, currency), and a gear on every turn line (segments to show, font/time/icon sizes).
 - **Scope**: all projects, read-only from `~/.local/share/opencode/opencode.db`. Aggregate numbers plus session titles in the day popover; no prompts, no message text, no credentials.
 
 Open `presentation.html` for the pitch page with embedded screenshots.
 
 ## Why this is a shell patch, not an extension
 
-OpenChamber SDK 2.8.1 exposes extensions only as `panel`, `page`, `statusSection`, `blocks`, `actions` and `commands`. There is no contribution slot for the new-session screen or the chat activity row, so an official extension cannot render there. This project injects two script tags into `web-dist/index.html` and copies the scripts and snapshots next to it.
+OpenChamber SDK 2.8.1 exposes extensions only as `panel`, `page`, `statusSection`, `blocks`, `actions` and `commands`. There is no contribution slot for the new-session screen or the chat activity row, so an official extension cannot render there. This project injects two script tags into `web-dist/index.html` and copies the scripts and snapshots next to it. A chat opened in its own window loads a separate document (`mini-chat.html`), so the collector adds the chat-rows tag there too; the cost card stays out of that narrow window.
 
 ## Install (Windows)
 

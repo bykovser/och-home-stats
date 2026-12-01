@@ -7,7 +7,8 @@
       "cost": true,
       "allTime": true,
       "timings": true,
-      "activity": true
+      "activity": true,
+      "currency": "USD"
     },
     "och-turn-stats-settings-v2": {
       "show": {

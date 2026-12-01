@@ -30,6 +30,7 @@
     ['web', 'Web'],
     ['memory', 'Memory'],
     ['images', 'Images'],
+    ['vision', 'Vision'],
     ['searches', 'Search'],
     ['created', 'Created'],
     ['diff', 'Diff'],
@@ -498,9 +499,21 @@
       box: '0 0 24 24',
       width: 1.5,
       shapes: [
-        { d: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z' },
-        { d: 'M17 21v-8H7v8' },
-        { d: 'M7 3v5h8' },
+        {
+          d: 'M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z',
+        },
+        {
+          d: 'M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z',
+        },
+        { d: 'M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4' },
+      ],
+    },
+    eye: {
+      box: '0 0 24 24',
+      width: 1.5,
+      shapes: [
+        { d: 'M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z' },
+        { d: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z' },
       ],
     },
     image: {
@@ -618,7 +631,7 @@
       `Turn ${fmtDuration(stats.durationMs)} · ${plural(stats.steps, 'model step', 'model steps')}`,
       `Tokens: ${fmtCompact(tokens.generated)} generated (out ${fmtCompact(tokens.output)}, reasoning ${fmtCompact(tokens.reasoning)}) · ${fmtCompact(tokens.input)} input · ${fmtCompact(tokens.cacheRead)} cache read`,
       `Tokens all: ${fmtCompact(tokens.total)}`,
-      `Tools: ${plural(stats.tools, 'call', 'calls')} · ${plural(stats.commands, 'command', 'commands')} · ${plural(stats.scripts, 'code run', 'code runs')} · ${plural(stats.web, 'web call', 'web calls')} · ${plural(stats.memory, 'memory call', 'memory calls')} · ${plural(stats.images, 'image', 'images')} · ${plural(stats.reads, 'read', 'reads')} · ${plural(stats.searches, 'search', 'searches')}`,
+      `Tools: ${plural(stats.tools, 'call', 'calls')} · ${plural(stats.commands, 'command', 'commands')} · ${plural(stats.scripts, 'code run', 'code runs')} · ${plural(stats.web, 'web call', 'web calls')} · ${plural(stats.memory, 'memory call', 'memory calls')} · ${plural(stats.images, 'image', 'images')} · ${plural(stats.vision, 'image viewed', 'images viewed')} · ${plural(stats.reads, 'read', 'reads')} · ${plural(stats.searches, 'search', 'searches')}`,
       `Words: ${stats.words}`,
       `Files: ${plural(stats.changedFiles, 'changed file', 'changed files')} · +${stats.additions} -${stats.deletions} · read ${stats.readLines} lines in ${plural(stats.readFiles, 'file', 'files')}`,
     ];
@@ -650,6 +663,7 @@
     if (show.web && stats.web) parts.push(iconSegment('globe', stats.web, 'web calls'));
     if (show.memory && stats.memory) parts.push(iconSegment('memory', stats.memory, 'memory calls'));
     if (show.images && stats.images) parts.push(iconSegment('image', stats.images, 'images'));
+    if (show.vision && stats.vision) parts.push(iconSegment('eye', stats.vision, 'images viewed'));
     if (show.searches && stats.searches) parts.push(iconSegment('search', stats.searches, 'searches'));
     if (show.created && stats.created) parts.push(iconSegment('fileplus', stats.created, 'created files'));
     if (show.diff && (stats.additions || stats.deletions)) {
