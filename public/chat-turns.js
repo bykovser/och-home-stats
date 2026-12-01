@@ -362,9 +362,29 @@
       display: block;
       width: 100%;
       height: 100%;
-      object-fit: cover;
-      border-radius: 4px;
+      object-fit: contain;
+      border-radius: 5px;
       pointer-events: none;
+    }
+    .och-img-body {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+      flex: 1 1 0%;
+    }
+    .och-img-title {
+      font-size: 12px;
+      line-height: 1.3;
+      color: var(--tools-title, var(--foreground, #e9e7de));
+    }
+    .och-img-path {
+      font-size: 12px;
+      line-height: 1.3;
+      color: var(--muted-foreground, #9a988f);
+      overflow-wrap: anywhere;
+      user-select: text;
+      cursor: text;
     }
     .och-img-large {
       position: relative;
@@ -1690,26 +1710,23 @@
     return row.querySelector(`.och-img-thumb[data-och-image-for="${id}"]`);
   }
 
-  // Turn the row into one line: thumbnail, then the path. The "Read File"
-  // label and the tool icons add noise once the picture shows the type.
-  function decorateImageLane(row, descSpan) {
+  // One row, two text lines: picture on the left, "Read File" and the path on
+  // the right. The native label, icons and path stay in the DOM but hidden, so
+  // React's own updates survive; clearing the row brings them back.
+  function decorateImageLane(row, descSpan, path) {
     row.setAttribute('data-och-image-lane', '1');
     for (const child of [...row.children]) {
-      if (child === descSpan || child.contains(descSpan)) continue;
-      if (child.classList.contains('och-img-thumb')) continue;
-      const text = plainText(child.textContent);
-      if (text === 'Read File' || (!text && child.querySelector('svg'))) {
-        child.setAttribute('data-och-img-hidden', '1');
-        child.style.display = 'none';
-      }
+      if (child.classList.contains('och-img-thumb') || child.classList.contains('och-img-body')) continue;
+      child.setAttribute('data-och-img-hidden', '1');
+      child.style.display = 'none';
     }
     const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
     const nodes = [];
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (descSpan && descSpan.contains(node)) continue;
+      if (node.parentElement?.closest('.och-img-thumb, .och-img-body')) continue;
       if (node.parentElement?.hasAttribute('data-och-img-unwrap')) continue;
-      if (/^\s*Read File\s*$/.test(node.nodeValue || '')) nodes.push(node);
+      if (!/^\s*$/.test(node.nodeValue || '')) nodes.push(node);
     }
     for (const node of nodes) {
       const wrapper = document.createElement('span');
@@ -1719,6 +1736,15 @@
       node.parentNode.insertBefore(wrapper, node);
       wrapper.appendChild(node);
     }
+    let body = row.querySelector(':scope > .och-img-body');
+    if (!body) {
+      body = document.createElement('div');
+      body.className = 'och-img-body';
+      body.innerHTML = '<span class="och-img-title">Read File</span><span class="och-img-path"></span>';
+      row.append(body);
+    }
+    const pathSpan = body.querySelector('.och-img-path');
+    if (pathSpan && pathSpan.textContent !== path) pathSpan.textContent = path;
   }
 
   function stripImageLane(row) {
@@ -1729,6 +1755,7 @@
         element.removeAttribute('data-och-img-hidden');
       }
     }
+    for (const body of [...row.querySelectorAll(':scope > .och-img-body')]) body.remove();
     row.removeAttribute('data-och-image-lane');
   }
 
@@ -2115,8 +2142,8 @@
       row.setAttribute('data-och-image-path', path);
       row.setAttribute('data-och-image-abs', absolute);
     }
-    // Picture left, path right, no "Read File" label and no tool icons.
-    decorateImageLane(row, info.descSpan);
+    // Picture left, two text lines right.
+    decorateImageLane(row, info.descSpan, path);
     if (thumb && thumb.parentElement !== row) {
       thumb.remove();
       thumb = null;
