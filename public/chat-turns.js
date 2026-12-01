@@ -38,7 +38,15 @@
     ['failed', 'Failed'],
   ];
   const DEFAULT_SHOW = Object.fromEntries(SHOW_FIELDS.map(([key]) => [key, true]));
-  const DEFAULT_SETTINGS = { show: { ...DEFAULT_SHOW }, font: 15, timeFont: 17, icon: 16 };
+  const DEFAULT_SETTINGS = {
+    show: { ...DEFAULT_SHOW },
+    font: 15,
+    timeFont: 17,
+    icon: 16,
+    thumbHeight: 54,
+    keepThumbs: false,
+    thumbDays: 30,
+  };
 
   function loadSettings() {
     try {
@@ -319,8 +327,10 @@
       align-items: center;
       justify-content: center;
       flex: 0 0 auto;
-      width: 96px;
-      height: 54px;
+      height: var(--och-img-height, 54px);
+      width: auto;
+      min-width: 44px;
+      max-width: 260px;
       margin: 0 8px 0 0;
       padding: 0;
       overflow: hidden;
@@ -360,8 +370,9 @@
     }
     .och-img-thumb img {
       display: block;
-      width: 100%;
       height: 100%;
+      width: auto;
+      max-width: 260px;
       object-fit: contain;
       border-radius: 5px;
       pointer-events: none;
@@ -372,7 +383,76 @@
       gap: 1px;
       min-width: 0;
       flex: 1 1 0%;
+      position: relative;
+      padding-right: 22px;
     }
+    .och-img-gear {
+      position: absolute;
+      top: 0;
+      right: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--muted-foreground, #9a988f);
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+      opacity: .35;
+    }
+    .och-img-body:hover .och-img-gear,
+    .och-img-gear:focus-visible,
+    .och-img-gear[aria-expanded="true"] { opacity: 1; }
+    .och-img-gear:hover { background: var(--interactive-hover, rgba(255,255,255,.08)); color: var(--foreground); }
+    .och-img-settings {
+      position: fixed;
+      z-index: 10000;
+      width: 232px;
+      padding: 10px 12px;
+      border: 1px solid var(--border, var(--edge, #3a3a34));
+      border-radius: 10px;
+      background: var(--surface-elevated, #24241f);
+      box-shadow: 0 14px 34px rgba(0,0,0,.35);
+      color: var(--foreground, #e9e7de);
+      font-size: 12px;
+    }
+    .och-img-settings[hidden] { display: none; }
+    .och-img-settings .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+    .och-img-settings input[type="number"] {
+      width: 72px; padding: 2px 6px; border-radius: 6px; font: inherit; font-size: 12px;
+      color: var(--foreground, #e9e7de); background: var(--surface-muted, rgba(255,255,255,.06));
+      border: 1px solid var(--border, var(--edge, #3a3a34));
+    }
+    .och-img-settings .hint { margin-top: 6px; font-size: 10px; line-height: 1.35; color: var(--muted-foreground, #9a988f); }
+    .och-img-settings button {
+      padding: 2px 8px; border-radius: 6px; font: inherit; font-size: 11px; cursor: pointer;
+      color: var(--foreground, #e9e7de); background: var(--surface-muted, rgba(255,255,255,.06));
+      border: 1px solid var(--border, var(--edge, #3a3a34));
+    }
+    .och-img-menu {
+      position: fixed;
+      z-index: 10001;
+      min-width: 196px;
+      padding: 4px;
+      border: 1px solid var(--border, var(--edge, #3a3a34));
+      border-radius: 8px;
+      background: var(--surface-elevated, #24241f);
+      box-shadow: 0 14px 34px rgba(0,0,0,.35);
+      color: var(--foreground, #e9e7de);
+      font-size: 12px;
+    }
+    .och-img-menu[hidden] { display: none; }
+    .och-img-menu button {
+      display: block; width: 100%; padding: 5px 8px; border: 0; border-radius: 5px;
+      background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+    }
+    .och-img-menu button:hover { background: var(--interactive-hover, rgba(255,255,255,.08)); }
+    .och-img-menu .sep { height: 1px; margin: 4px 6px; background: var(--border, #3a3a34); }
     .och-img-title {
       font-size: 12px;
       line-height: 1.3;
@@ -1703,6 +1783,103 @@
   const imageMissing = new Set();
   let imageActive = 0;
 
+  // Height comes from settings; width follows the picture's aspect ratio.
+  function applyThumbVars() {
+    const height = Math.max(32, Math.min(240, Number(settings.thumbHeight) || 54));
+    let vars = document.getElementById('och-chat-turns-vars');
+    if (!vars) {
+      vars = document.createElement('style');
+      vars.id = 'och-chat-turns-vars';
+      document.head.append(vars);
+    }
+    vars.textContent = `:root{--och-img-height:${height}px;}`;
+  }
+
+  // Thumbnails can outlive their source file. Kept in IndexedDB as small JPEG
+  // blobs (one per path), pruned by age when the option is on.
+  const IDB_NAME = 'och-home-stats';
+  const IDB_STORE = 'thumbs';
+  let idbPromise = null;
+
+  function idbOpen() {
+    if (idbPromise) return idbPromise;
+    idbPromise = new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') {
+        reject(new Error('no indexedDB'));
+        return;
+      }
+      const request = indexedDB.open(IDB_NAME, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore(IDB_STORE);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    return idbPromise;
+  }
+
+  async function idbGet(key) {
+    try {
+      const db = await idbOpen();
+      return await new Promise((resolve, reject) => {
+        const request = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(key);
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => reject(request.error);
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  async function idbPut(key, value) {
+    try {
+      const db = await idbOpen();
+      await new Promise((resolve, reject) => {
+        const request = db.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE).put(value, key);
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+      });
+    } catch {
+      // Storage may be full or blocked; the preview still works for this page.
+    }
+  }
+
+  async function idbPrune(days) {
+    if (!(days > 0)) return;
+    try {
+      const db = await idbOpen();
+      const store = db.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE);
+      const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+      await new Promise((resolve) => {
+        const request = store.openCursor();
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) {
+            resolve();
+            return;
+          }
+          const savedAt = Number(cursor.value?.savedAt) || 0;
+          if (savedAt && savedAt < cutoff) cursor.delete();
+          cursor.continue();
+        };
+        request.onerror = () => resolve();
+      });
+    } catch {
+      // ignore a storage hiccup
+    }
+  }
+
+  async function idbClear() {
+    try {
+      const db = await idbOpen();
+      await new Promise((resolve) => {
+        const request = db.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE).clear();
+        request.onsuccess = () => resolve();
+        request.onerror = () => resolve();
+      });
+    } catch {
+      // ignore
+    }
+  }
+
   // The thumbnail is a sibling right after the tool row, so it can sit on its
   // own line; the row keeps only the id that links the two.
   function imageThumbFor(row, id) {
@@ -1740,11 +1917,121 @@
     if (!body) {
       body = document.createElement('div');
       body.className = 'och-img-body';
-      body.innerHTML = '<span class="och-img-title">Read File</span><span class="och-img-path"></span>';
+      body.innerHTML =
+        '<span class="och-img-title">Read File</span>' +
+        '<span class="och-img-path"></span>' +
+        '<button type="button" class="och-img-gear" data-och-img-gear="1" aria-label="Preview settings" aria-expanded="false" title="Preview size and storage">\u2699</button>';
       row.append(body);
     }
     const pathSpan = body.querySelector('.och-img-path');
     if (pathSpan && pathSpan.textContent !== path) pathSpan.textContent = path;
+  }
+
+  // --- Preview settings and context menu -----------------------------------
+
+  let imageSettingsPanel = null;
+
+  function desktopCall(command, args) {
+    const bridge = window.__OPENCHAMBER_DESKTOP__;
+    if (!bridge || typeof bridge.invoke !== 'function') {
+      return Promise.reject(new Error('desktop bridge unavailable'));
+    }
+    return Promise.resolve(bridge.invoke(command, args));
+  }
+
+  function closeImageSettings() {
+    if (!imageSettingsPanel) return;
+    imageSettingsPanel.remove();
+    imageSettingsPanel = null;
+    for (const gear of document.querySelectorAll('[data-och-img-gear][aria-expanded="true"]')) {
+      gear.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function openImageSettings(gear) {
+    closeImageMenu();
+    if (imageSettingsPanel) {
+      closeImageSettings();
+      return;
+    }
+    const panel = document.createElement('div');
+    panel.className = 'och-img-settings';
+    panel.innerHTML = `
+      <div class="row"><span>Preview height</span><input type="number" min="32" max="240" step="2" data-och-img-height value="${Math.round(Number(settings.thumbHeight) || 54)}"></div>
+      <div class="row"><label><input type="checkbox" data-och-img-keep ${settings.keepThumbs ? 'checked' : ''}> Keep thumbnails</label></div>
+      <div class="row"><span>Keep for</span><select data-och-img-days>
+        ${[7, 30, 90, 365, 0].map((d) => `<option value="${d}"${Number(settings.thumbDays) === d ? ' selected' : ''}>${d === 0 ? 'forever' : d + ' days'}</option>`).join('')}
+      </select></div>
+      <div class="row"><button type="button" data-och-img-clear>Clear saved</button><span class="hint" data-och-img-note></span></div>
+      <div class="hint">Saved thumbs stay after the file is gone; they live in IndexedDB and are pruned by age.</div>
+    `;
+    document.body.append(panel);
+    imageSettingsPanel = panel;
+    gear.setAttribute('aria-expanded', 'true');
+    const rect = gear.getBoundingClientRect();
+    const width = 232;
+    const height = panel.offsetHeight || 150;
+    panel.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width))}px`;
+    panel.style.top = `${Math.min(window.innerHeight - height - 8, rect.bottom + 6)}px`;
+    panel.addEventListener('change', (event) => {
+      const target = event.target;
+      if (target.matches('[data-och-img-height]')) {
+        settings.thumbHeight = Math.max(32, Math.min(240, Number(target.value) || 54));
+        saveSettings();
+        applyThumbVars();
+      } else if (target.matches('[data-och-img-keep]')) {
+        settings.keepThumbs = Boolean(target.checked);
+        saveSettings();
+        if (settings.keepThumbs) idbPrune(Number(settings.thumbDays) || 0);
+      } else if (target.matches('[data-och-img-days]')) {
+        settings.thumbDays = Number(target.value) || 0;
+        saveSettings();
+      }
+    });
+    panel.addEventListener('click', (event) => {
+      if (event.target.closest('[data-och-img-clear]')) {
+        idbClear().then(() => {
+          const note = panel.querySelector('[data-och-img-note]');
+          if (note) note.textContent = 'cleared';
+        });
+      }
+    });
+  }
+
+  let imageMenu = null;
+
+  function closeImageMenu() {
+    if (!imageMenu) return;
+    imageMenu.remove();
+    imageMenu = null;
+  }
+
+  function openImageMenu(x, y, path) {
+    closeImageSettings();
+    if (!path) return;
+    const menu = document.createElement('div');
+    menu.className = 'och-img-menu';
+    const bridge = Boolean(window.__OPENCHAMBER_DESKTOP__?.invoke);
+    menu.innerHTML = `
+      ${bridge ? '<button type="button" data-och-img-open>Open</button>' +
+        '<button type="button" data-och-img-reveal>Reveal in File Explorer</button>' +
+        '<div class="sep"></div>' : ''}
+      <button type="button" data-och-img-copy>Copy path</button>
+    `;
+    document.body.append(menu);
+    imageMenu = menu;
+    const width = menu.offsetWidth || 196;
+    const height = menu.offsetHeight || 90;
+    menu.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, x))}px`;
+    menu.style.top = `${Math.max(8, Math.min(window.innerHeight - height - 8, y))}px`;
+    menu.addEventListener('click', (event) => {
+      const target = event.target.closest('button');
+      if (!target) return;
+      if (target.hasAttribute('data-och-img-open')) desktopCall('desktop_open_path', { path }).catch(() => {});
+      else if (target.hasAttribute('data-och-img-reveal')) desktopCall('desktop_reveal_path', { path }).catch(() => {});
+      else if (target.hasAttribute('data-och-img-copy')) navigator.clipboard?.writeText(path).catch(() => {});
+      closeImageMenu();
+    });
   }
 
   function stripImageLane(row) {
@@ -1829,7 +2116,7 @@
     return blob;
   }
 
-  async function buildThumbUrl(path) {
+  async function buildThumb(path) {
     const blob = await fetchImageBlob(path);
     let bitmap = null;
     try {
@@ -1837,7 +2124,7 @@
     } catch {
       // Some Chromium builds refuse tiny or unusual images here; the full blob
       // still renders through an <img>, so fall back to it instead of hiding.
-      return URL.createObjectURL(blob);
+      return { url: URL.createObjectURL(blob), blob };
     }
     const scale = Math.min(1, 320 / bitmap.width, 200 / bitmap.height);
     const width = Math.max(1, Math.round(bitmap.width * scale));
@@ -1848,8 +2135,8 @@
     canvas.getContext('2d').drawImage(bitmap, 0, 0, width, height);
     if (typeof bitmap.close === 'function') bitmap.close();
     const thumb = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
-    if (!thumb) return URL.createObjectURL(blob);
-    return URL.createObjectURL(thumb);
+    if (!thumb) return { url: URL.createObjectURL(blob), blob };
+    return { url: URL.createObjectURL(thumb), blob: thumb };
   }
 
   function applyImageUrl(img, url) {
@@ -1876,8 +2163,8 @@
       if (path) imageMissing.add(path);
       const id = thumb.getAttribute('data-och-image-for');
       const row = id ? findImageRow(id) : null;
-      if (row) row.removeAttribute('data-och-image-open');
       thumb.remove();
+      if (row) clearImageRow(row);
       return;
     }
     thumb.setAttribute('data-och-img-failed', '1');
@@ -1929,13 +2216,27 @@
       imageCache.set(path, entry);
       imageQueue.push(async () => {
         try {
-          const url = await buildThumbUrl(path);
+          const built = await buildThumb(path);
           entry.state = 'ready';
-          entry.url = url;
-          for (const waiter of entry.waiters) applyImageUrl(waiter, url);
+          entry.url = built.url;
+          if (settings.keepThumbs && built.blob instanceof Blob) {
+            idbPut(path, { blob: built.blob, savedAt: Date.now() });
+          }
+          for (const waiter of entry.waiters) applyImageUrl(waiter, built.url);
           entry.waiters.clear();
           trimImageCache();
         } catch (error) {
+          if (settings.keepThumbs) {
+            const saved = await idbGet(path);
+            if (saved && saved.blob instanceof Blob) {
+              const url = URL.createObjectURL(saved.blob);
+              entry.state = 'ready';
+              entry.url = url;
+              for (const waiter of entry.waiters) applyImageUrl(waiter, url);
+              entry.waiters.clear();
+              return;
+            }
+          }
           entry.state = 'error';
           for (const waiter of entry.waiters) markThumbFailed(waiter, error);
           entry.waiters.clear();
@@ -2245,6 +2546,16 @@
   function onToolClick(event) {
     if (!(event.target instanceof Element)) return;
 
+    const gear = event.target.closest('[data-och-img-gear]');
+    if (gear) {
+      event.preventDefault();
+      event.stopPropagation();
+      openImageSettings(gear);
+      return;
+    }
+    if (imageMenu && !event.target.closest('.och-img-menu')) closeImageMenu();
+    if (imageSettingsPanel && !event.target.closest('.och-img-settings')) closeImageSettings();
+
     const toggle = event.target.closest('[data-och-shell-toggle], .och-shell-line');
     if (toggle) {
       if (selectionInside(toggle)) return;
@@ -2341,6 +2652,11 @@
   }
 
   function onToolKeyDown(event) {
+    if (event.key === 'Escape') {
+      closeImageMenu();
+      closeImageSettings();
+      return;
+    }
     if (event.key !== 'Enter' && event.key !== ' ') return;
     if (!(event.target instanceof Element)) return;
 
@@ -2495,6 +2811,20 @@
     document.addEventListener('click', onToolClick, true);
     document.addEventListener('pointerdown', onToolPointerDown, true);
     document.addEventListener('keydown', onToolKeyDown, true);
+    document.addEventListener('contextmenu', (event) => {
+      if (!(event.target instanceof Element)) return;
+      const target = event.target.closest('.och-img-thumb, .och-img-path');
+      if (!target) {
+        closeImageMenu();
+        return;
+      }
+      const path =
+        target.getAttribute('data-och-image-abs') || (target.textContent || '').trim();
+      if (!path || !IMAGE_EXT_RE.test(path)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openImageMenu(event.clientX, event.clientY, path);
+    }, true);
     // Coming back from a minimized window: rows mounted while it was throttled
     // still need their pass.
     document.addEventListener('visibilitychange', () => {
@@ -2502,6 +2832,8 @@
     });
     window.addEventListener('focus', schedule);
     ensureImageObserver();
+    applyThumbVars();
+    if (settings.keepThumbs) idbPrune(Number(settings.thumbDays) || 0);
     load(true);
     setInterval(() => load(false), REFRESH_MS);
     observer = new MutationObserver(schedule);
