@@ -69,11 +69,18 @@ Both panels keep their state in `localStorage` of the OpenChamber webview: `och-
 ```powershell
 node server.mjs
 ```
-
 - <http://127.0.0.1:47821/demo> — widget preview with real data
 - <http://127.0.0.1:47821/demo-desktop> — desktop draft mock
 - <http://127.0.0.1:47821/icons> — SVG icon pack (atom at 0.6 / 0.8 / 1.0)
 - <http://127.0.0.1:47821/presentation> — pitch page
+
+## Tests
+
+```powershell
+node --test
+```
+
+Covers the shell-command classifier and the `index.html` script-tag patcher; no database or app needed.
 
 ## Files
 
