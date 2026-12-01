@@ -660,7 +660,7 @@
           ${showCost ? `
           <div class="card cost-card">
             <div class="cost-main">
-              <div class="head"><span class="label">Cost</span><span class="sub">today</span></div>
+              <div class="head"><span class="label">today</span><span class="sub">Cost</span></div>
               <div class="big" title="${tip.costToday}">${fmtMoney(t.cost)}<small title="${tip.steps}">${fmtInt(t.calls)} steps</small></div>
               <div class="metrics">
                 <div class="metric" title="${tip.d7}"><span class="k">7 days</span><span class="v">${fmtMoney(d7.cost)}</span></div>
