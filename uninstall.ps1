@@ -1,7 +1,7 @@
 # och-home-stats - uninstall
-# Removes the scheduled task, the widget/chat files and their index.html tags.
-# Edits index.html first and atomically: a failed edit must not leave a tag
-# pointing at deleted files. ASCII only: Windows PowerShell 5.1 friendly.
+# Removes the scheduled task, the injected files and every trace of the patch:
+# tags in index.html and mini-chat.html, and the widened sidebar hover strip in
+# the minified app bundle. ASCII only: Windows PowerShell 5.1 friendly.
 
 param([string]$WebDist = '')
 
@@ -26,41 +26,60 @@ if (-not $webDist) {
     exit 0
 }
 
-$indexPath = Join-Path $webDist 'index.html'
+$tagPattern = '(?is)<script\b[^>]*\b(?:home-stats|chat-turns)\.js[^>]*>.*?</script>'
+
+function Remove-Tags([string]$file) {
+    if (-not (Test-Path -LiteralPath $file)) { return }
+    $html = [IO.File]::ReadAllText($file, [Text.Encoding]::UTF8)
+    if ([string]::IsNullOrWhiteSpace($html)) {
+        throw "$file is unreadable; refusing to edit it"
+    }
+    $new = [regex]::Replace($html, $tagPattern, '')
+    if ($new -eq $html) { return }
+    if ($new.Length -lt 500) {
+        throw "$file would become too small after removing the tag; refusing to write"
+    }
+    $tmp = "$file.tmp-$PID"
+    [IO.File]::WriteAllText($tmp, $new, [Text.UTF8Encoding]::new($false))
+    Move-Item -LiteralPath $tmp -Destination $file -Force
+    Write-Output "cleaned $([IO.Path]::GetFileName($file))"
+}
+
+# A chat opened in its own window loads mini-chat.html; the tag is added there
+# too, so it has to go as well.
+Remove-Tags (Join-Path $webDist 'index.html')
+Remove-Tags (Join-Path $webDist 'mini-chat.html')
+
+# collect.mjs multiplies the 18px "peek" strip by PEEK_EDGE_FACTOR inside the
+# minified bundle. Dropping the multiplier restores the app's own value.
+$peekPattern = 'window\.innerWidth-([A-Za-z_$][\w$]*)\.clientX:\1\.clientX\)>([A-Za-z_$][\w$]*)\*\d+(?:\.\d+)?\)return false'
+$peekReplace = 'window.innerWidth-$1.clientX:$1.clientX)>$2)return false'
+$assets = Join-Path $webDist 'assets'
+if (Test-Path -LiteralPath $assets) {
+    foreach ($file in Get-ChildItem -LiteralPath $assets -Filter '*.js') {
+        $text = [IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8)
+        if (-not $text.Contains('window.innerWidth-')) { continue }
+        $new = [regex]::Replace($text, $peekPattern, $peekReplace)
+        if ($new -eq $text) { continue }
+        $tmp = "$($file.FullName).tmp-$PID"
+        [IO.File]::WriteAllText($tmp, $new, [Text.UTF8Encoding]::new($false))
+        Move-Item -LiteralPath $tmp -Destination $file.FullName -Force
+        Write-Output "restored the sidebar hover strip in $($file.Name)"
+    }
+}
+
 $widgetPath = Join-Path $webDist 'home-stats.js'
 $dataPath = Join-Path $webDist 'home-stats-data.json'
 $chatTurnsPath = Join-Path $webDist 'chat-turns.js'
 $turnsDataPath = Join-Path $webDist 'home-stats-turns.json'
-
-if (Test-Path $indexPath) {
-    $html = [IO.File]::ReadAllText($indexPath, [Text.Encoding]::UTF8)
-    if ([string]::IsNullOrWhiteSpace($html) -or $html.Length -lt 1000) {
-        throw "index.html looks unreadable; refusing to edit it"
-    }
-
-    # Attribute order and quote style vary after app-side edits.
-    $pattern = '(?is)<script\b[^>]*\b(?:home-stats|chat-turns)\.js[^>]*>.*?</script>'
-    $new = [regex]::Replace($html, $pattern, '')
-    if ($new -eq $html) {
-        if ($html -match '(?:home-stats|chat-turns)\.js') {
-            throw "script tag found but not removable; fix index.html by hand before deleting files"
-        }
-    } elseif ($new.Length -lt 1000) {
-        throw "index.html would become too small after removing the tag; refusing to write"
-    } else {
-        $tmp = "$indexPath.tmp-$PID"
-        [IO.File]::WriteAllText($tmp, $new, [Text.UTF8Encoding]::new($false))
-        Move-Item -LiteralPath $tmp -Destination $indexPath -Force
-    }
-}
 
 Remove-Item -LiteralPath $widgetPath -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $dataPath -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $chatTurnsPath -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $turnsDataPath -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath (Join-Path $PSScriptRoot 'run-hidden.vbs') -Force -ErrorAction SilentlyContinue
-Get-ChildItem -LiteralPath $webDist -Filter 'home-stats-*.tmp-*' -ErrorAction SilentlyContinue |
+Get-ChildItem -LiteralPath $webDist -Filter '*.tmp-*' -ErrorAction SilentlyContinue |
     Remove-Item -Force -ErrorAction SilentlyContinue
 
-Write-Output "Removed task '$taskName' and widget/chat files."
-Write-Output 'Reload OpenChamber to drop the injected script.'
+Write-Output "Removed task '$taskName', widget/chat files and both script tags."
+Write-Output 'Reload OpenChamber (Ctrl+Shift+R) to drop the injected script.'

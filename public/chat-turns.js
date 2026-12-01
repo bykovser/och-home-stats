@@ -23,11 +23,11 @@
   const SETTINGS_KEY = 'och-turn-stats-settings-v2';
   const SHOW_FIELDS = [
     ['duration', 'Time'],
-    ['tokens', 'Tokens'],
-    ['words', 'Words'],
     ['steps', 'Steps'],
     ['thinking', 'Thinking'],
     ['compactions', 'Compactions'],
+    ['words', 'Words'],
+    ['tokens', 'Tokens'],
     ['tools', 'Tools'],
     ['code', 'Code'],
     ['web', 'Web'],
@@ -929,11 +929,27 @@
     }
     // Order: steps, thinking blocks, compaction, words, tokens, tools, ...
     if (show.steps && stats.steps) parts.push(iconSegment('foot', stats.steps, 'model steps'));
-    if (show.thinking && stats.thinking) parts.push(iconSegment('think', stats.thinking, 'thinking blocks', true));
-    if (show.compactions && stats.compactions) parts.push(compactionSegment(stats));
+    if (show.thinking && stats.thinking) {
+      const think = iconSegment('think', stats.thinking, 'thinking blocks', true);
+      think.setAttribute('data-och-symbol', '1');
+      parts.push(think);
+    }
+    if (show.compactions && stats.compactions) {
+      const compaction = compactionSegment(stats);
+      compaction.setAttribute('data-och-symbol', '1');
+      parts.push(compaction);
+    }
     const generated = Number(stats.tokens?.generated) || 0;
     if (show.words && stats.words) {
-      parts.push(segment(`${fmtCompact(stats.words)} ${stats.words === 1 ? 'word' : 'words'}`));
+      const words = segment(`${fmtCompact(stats.words)} ${stats.words === 1 ? 'word' : 'words'}`);
+      // No separator dot between a block symbol and the word count: the line
+      // reads "8 <symbol> 7.5k words" as one pair.
+      const prev = parts[parts.length - 1];
+      if (prev && prev.getAttribute && prev.getAttribute('data-och-symbol') === '1') {
+        words.setAttribute('data-och-join', '1');
+        words.style.marginLeft = '6px';
+      }
+      parts.push(words);
     }
     if (show.tokens && generated) parts.push(segment(fmtCompact(generated)));
     if (show.tools && stats.tools) parts.push(iconSegment('tools', stats.tools, 'tool calls'));
@@ -967,7 +983,7 @@
     if (parts.length === 0) parts.push(segment('Activity'));
 
     parts.forEach((part, index) => {
-      if (index > 0) {
+      if (index > 0 && part.getAttribute('data-och-join') !== '1') {
         const sep = document.createElement('span');
         sep.className = 'och-sep';
         sep.textContent = '·';

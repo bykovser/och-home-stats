@@ -48,7 +48,8 @@ $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
 $taskAction = New-ScheduledTaskAction -Execute $wscript -Argument "`"$vbsPath`""
 $repeatTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
 $logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-$taskSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+$taskSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+    -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName $taskName -Action $taskAction -Trigger @($repeatTrigger, $logonTrigger) `
     -Settings $taskSettings `
     -Description 'OpenChamber new-session stats and chat turn stats: refresh snapshots and repair web-dist' -Force | Out-Null
