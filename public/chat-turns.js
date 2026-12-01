@@ -75,7 +75,8 @@
   let generatedAt = 0;
   let fetchedAt = 0;
   let loading = false;
-  let raf = 0;
+  let scanTimer = 0;
+  let retryTimer = 0;
   let observer = null;
 
   const style = document.createElement('style');
@@ -334,7 +335,19 @@
       border-color: var(--muted-foreground);
       outline: none;
     }
-    .och-img-thumb[data-och-img-failed="1"] { display: none; }
+    .och-img-thumb[data-och-img-failed="1"] {
+      cursor: help;
+      border-style: dashed;
+      opacity: .8;
+    }
+    .och-img-thumb[data-och-img-failed="1"] img { display: none; }
+    .och-img-fail {
+      padding: 0 4px;
+      font-size: 9px;
+      line-height: 1.1;
+      text-align: center;
+      color: var(--muted-foreground, #9a988f);
+    }
     .och-img-thumb img {
       display: block;
       width: 100%;
@@ -1690,6 +1703,12 @@
 
   async function fetchImageBlob(path) {
     const headers = {};
+    const runtimeHeaders = window.__OPENCHAMBER_RUNTIME_HEADERS__;
+    if (runtimeHeaders && typeof runtimeHeaders === 'object') {
+      for (const [key, value] of Object.entries(runtimeHeaders)) {
+        if (typeof value === 'string' && value) headers[key] = value;
+      }
+    }
     const token = window.__OPENCHAMBER_CLIENT_TOKEN__;
     if (typeof token === 'string' && token.trim()) headers.Authorization = `Bearer ${token.trim()}`;
     const response = await fetch(imageRawUrl(path), {
@@ -1739,8 +1758,19 @@
   function markThumbFailed(img, error) {
     const thumb = img.closest('.och-img-thumb');
     if (!thumb) return;
+    const reason = error ? String(error.message || error) : 'preview failed';
     thumb.setAttribute('data-och-img-failed', '1');
-    if (error) thumb.setAttribute('data-och-img-error', String(error.message || error));
+    if (error) thumb.setAttribute('data-och-img-error', reason);
+    const path = thumb.getAttribute('data-och-image-abs') || '';
+    thumb.title = `No preview: ${reason}${path ? `\n${path}` : ''}`;
+    let note = thumb.querySelector('.och-img-fail');
+    if (!note) {
+      note = document.createElement('span');
+      note.className = 'och-img-fail';
+      thumb.append(note);
+    }
+    const code = /(\d{3})/.exec(reason)?.[1];
+    note.textContent = code || (/too large/i.test(reason) ? 'big' : 'n/a');
   }
 
   function pumpImageQueue() {
@@ -1988,6 +2018,9 @@
     } else if (thumb.getAttribute('data-och-image-abs') !== absolute) {
       thumb.setAttribute('data-och-image-abs', absolute);
       thumb.removeAttribute('data-och-img-failed');
+      thumb.removeAttribute('data-och-img-error');
+      thumb.removeAttribute('title');
+      thumb.querySelector('.och-img-fail')?.remove();
       const img = thumb.querySelector('img');
       if (img) {
         img.removeAttribute('src');
@@ -2125,6 +2158,7 @@
       event.preventDefault();
       event.stopPropagation();
       if (selectionInside(imageToggle)) return;
+      if (imageToggle.getAttribute('data-och-img-failed') === '1') return;
       const row = imageToggle.closest(TOOL_ROW_SELECTOR);
       if (row) setImageOpen(row, row.getAttribute('data-och-image-open') !== '1');
       return;
@@ -2253,12 +2287,14 @@
     };
   }
 
+  // A background or minimized window gets no animation frames, so the first
+  // pass over rows that mount late would never run. A timer still fires there.
   function schedule() {
-    if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
+    if (scanTimer) return;
+    scanTimer = window.setTimeout(() => {
+      scanTimer = 0;
       ensureAll();
-    });
+    }, 90);
   }
 
   async function load(force) {
@@ -2275,6 +2311,7 @@
           window.__ochChatTurns.error = 'stats file missing';
           ensureAll();
         }
+        scheduleRetry();
         return;
       }
       const payload = await response.json();
@@ -2283,18 +2320,39 @@
       generatedAt = Number(payload.generatedAt) || Date.now();
       fetchedAt = Date.now();
       window.__ochChatTurns.error = null;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = 0;
+      }
       ensureAll();
     } catch (error) {
       window.__ochChatTurns.error = error instanceof Error ? error.message : String(error);
+      scheduleRetry();
     } finally {
       loading = false;
     }
+  }
+
+  // The first fetch can lose a race with the app's own startup; one retry beats
+  // waiting two minutes for the interval.
+  function scheduleRetry() {
+    if (retryTimer) return;
+    retryTimer = window.setTimeout(() => {
+      retryTimer = 0;
+      load(true);
+    }, 15000);
   }
 
   function start() {
     document.addEventListener('click', onToolClick, true);
     document.addEventListener('pointerdown', onToolPointerDown, true);
     document.addEventListener('keydown', onToolKeyDown, true);
+    // Coming back from a minimized window: rows mounted while it was throttled
+    // still need their pass.
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) schedule();
+    });
+    window.addEventListener('focus', schedule);
     ensureImageObserver();
     load(true);
     setInterval(() => load(false), REFRESH_MS);
