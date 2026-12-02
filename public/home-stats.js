@@ -606,7 +606,7 @@
     );
     if (!currencyChoices.includes(currencyCode)) currencyChoices.push(currencyCode);
     const currencySelect = `<label class="set-row"><span>Currency</span><select data-currency>${currencyChoices
-      .map((code) => `<option value="${code}"${code === currencyCode ? ' selected' : ''}>${code}</option>`)
+      .map((code) => `<option value="${esc(code)}"${code === currencyCode ? ' selected' : ''}>${esc(code)}</option>`)
       .join('')}</select></label>`;
     const fxNote = (() => {
       if (!rates) return 'No rates yet: costs show in USD until the collector fetches them.';

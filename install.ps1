@@ -11,6 +11,10 @@ $node = (Get-Command node -ErrorAction SilentlyContinue).Source
 if (-not $node) {
     throw 'node.exe not found in PATH'
 }
+$nodeVersion = (& $node -p "process.versions.node").Trim()
+if ([version]$nodeVersion -lt [version]'22.13.0') {
+    throw "Node 22.13+ is required (node:sqlite without a flag); found $nodeVersion"
+}
 
 if (-not $WebDist) {
     $candidates = @(

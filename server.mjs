@@ -35,7 +35,6 @@ function json(res, status, body) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
-    'Access-Control-Allow-Origin': '*',
     'Content-Length': Buffer.byteLength(payload),
   });
   res.end(payload);
@@ -51,7 +50,6 @@ function file(res, name, type) {
   res.writeHead(200, {
     'Content-Type': type,
     'Cache-Control': 'no-cache',
-    'Access-Control-Allow-Origin': '*',
     'Content-Length': body.length,
   });
   res.end(body);
@@ -59,20 +57,24 @@ function file(res, name, type) {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    });
-    res.end();
-    return;
-  }
   if (req.method === 'POST' && url.pathname === '/dump') {
     // Local debug aid: the page posts its own DOM here for inspection.
     const chunks = [];
-    req.on('data', (chunk) => chunks.push(chunk));
+    let bytes = 0;
+    let stopped = false;
+    req.on('data', (chunk) => {
+      if (stopped) return;
+      bytes += chunk.length;
+      if (bytes > 8 * 1024 * 1024) {
+        stopped = true;
+        json(res, 413, { ok: false, error: 'body too large' });
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
     req.on('end', () => {
+      if (stopped) return;
       const name = (url.searchParams.get('name') || 'app-dom.html').replace(/[^\w.-]/g, '_');
       const dir = path.join(os.tmpdir(), 'opencode');
       fs.mkdirSync(dir, { recursive: true });

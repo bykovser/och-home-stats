@@ -7,7 +7,7 @@
   "keywords": ["openchamber", "stats", "widget", "windows", "local-first"],
   "license": "MIT",
   "engines": {
-    "node": ">=22.5"
+    "node": ">=22.13"
   },
   "scripts": {
     "start": "node server.mjs",

@@ -2911,8 +2911,10 @@
   }
 
   async function requestLarge(panel, img, path) {
+    if (panel.getAttribute('data-och-large-loading') === '1') return;
     if (panel.getAttribute('data-och-large-path') === path && img.getAttribute('src')) return;
     panel.setAttribute('data-och-large-path', path);
+    panel.setAttribute('data-och-large-loading', '1');
     try {
       const blob = await fetchImageBlob(path);
       if (!panel.isConnected || panel.hidden) return;
@@ -2921,6 +2923,8 @@
       panel.setAttribute('data-och-large-url', url);
     } catch {
       img.removeAttribute('src');
+    } finally {
+      panel.removeAttribute('data-och-large-loading');
     }
   }
 

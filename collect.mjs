@@ -106,7 +106,20 @@ function fail(message) {
 function writeAtomic(file, content) {
   const tmp = `${file}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, content, 'utf8');
-  fs.renameSync(tmp, file);
+  // Windows occasionally refuses the replace while antivirus or the app holds
+  // the target for a moment; a couple of short retries beat a failed run.
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      fs.renameSync(tmp, file);
+      return;
+    } catch (error) {
+      if (attempt >= 2) {
+        fs.rmSync(tmp, { force: true });
+        throw error;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40);
+    }
+  }
 }
 
 // Currency rates for the widget. Cost in the database is always USD; the
@@ -371,7 +384,8 @@ try {
     }
   }
 
-  widenSidebarPeek();
+  const peek = widenSidebarPeek();
+  if (typeof peek === 'string') log(`sidebar peek: ${peek}`);
 
   log(
     `ok schema=${summary.schema || '?'} days=${summary.days.length} today=${summary.today.calls} calls d7=${summary.d7.calls} cost30=${summary.d30.cost} bytes=${payload.length} turns=${turnsSummary?.count || 0} turnsBytes=${turnsBytes} fx=${summary.fx ? summary.fx.source : 'none'} balance=${summary.balance ? `${summary.balance.total} ${summary.balance.currency}` : 'none'}`,

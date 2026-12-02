@@ -305,7 +305,9 @@ function finalizeTurn(turn, partsByMessage, now) {
   stats.start = Math.max(0, stats.start);
   const endedAt = Math.max(completed, streamed, lastCompleted, lastStreamed);
   stats.live = lastCompleted === 0 && now - stats.start < 15 * 60_000;
-  stats.end = stats.live ? now : endedAt || now;
+  // A finished turn without timestamps must not borrow "now": that turned a
+  // months-old turn into a months-long duration.
+  stats.end = stats.live ? now : endedAt || stats.start;
   stats.durationMs = Math.max(0, stats.end - stats.start);
   return stats;
 }
