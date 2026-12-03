@@ -42,6 +42,7 @@
 
   let homeSettings = loadHomeSettings();
   let settingsOpen = false;
+let heatPinnedToEnd = true;
 
   function loadHomeSettings() {
     try {
@@ -376,7 +377,7 @@
     .heat-scroll {
       flex: 1 1 auto;
       min-width: 0;
-      overflow-x: auto;
+      overflow-x: hidden;
       overflow-y: hidden;
       scrollbar-width: none;
       cursor: grab;
@@ -390,6 +391,7 @@
     .daylabels span { display: flex; align-items: center; justify-content: flex-end; font-size: 7px; line-height: 1; color: var(--muted-foreground, #9a988f); }
     .grid { display: grid; grid-auto-flow: column; grid-template-columns: repeat(52, var(--och-heat-cell, 12px)); grid-template-rows: repeat(7, var(--och-heat-cell, 12px)); gap: 2px; }
     .cell { width: 100%; aspect-ratio: 1; border-radius: 2px; background: color-mix(in srgb, var(--border, var(--edge, #3a3a34)) 55%, transparent); }
+    .cell[data-future="1"] { visibility: hidden; }
     .cell[data-l="1"] { background: color-mix(in srgb, var(--chart-1, #7fb7d9) 22%, transparent); }
     .cell[data-l="2"] { background: color-mix(in srgb, var(--chart-1, #7fb7d9) 40%, transparent); }
     .cell[data-l="3"] { background: color-mix(in srgb, var(--chart-1, #7fb7d9) 62%, transparent); }
@@ -417,6 +419,14 @@
     const days = data.days || [];
     const byKey = new Map(days.map((d) => [d.date, d]));
     const max = Math.max(0, ...days.map((d) => d.calls));
+    const todayDate = new Date();
+    todayDate.setHours(0, 0, 0, 0);
+    const todayKey =
+      todayDate.getFullYear() +
+      '-' +
+      String(todayDate.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(todayDate.getDate()).padStart(2, '0');
     // End on the current week's Sunday so columns are full weeks.
     const end = new Date();
     end.setHours(0, 0, 0, 0);
@@ -434,7 +444,8 @@
         date.setDate(date.getDate() + w * 7 + d);
         const key = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
         const item = byKey.get(key);
-        col.push({ key, item, level: level(item ? item.calls : 0, max) });
+        const future = key > todayKey;
+        col.push({ key, item, level: future ? 0 : level(item ? item.calls : 0, max), future });
         if (d === 0 && date.getMonth() !== lastMonth && w < weeks - 1) {
           lastMonth = date.getMonth();
           monthLabels.push({ col: w, text: date.toLocaleString('en-US', { month: 'short' }) });
@@ -445,10 +456,13 @@
     const months = monthLabels.map((m) => `<span style="grid-column:${m.col + 1}">${m.text}</span>`).join('');
     const columns = cells.map((col) => col.map((c) => {
       const d = c.item;
-      const title = d
-        ? `${c.key} · ${fmtInt(d.calls)} steps · ${fmtMoney(d.cost)} · TTFT ${fmtMs(d.ttftMs)} · ${d.tokPerSec ?? '—'} tok/s`
-        : `${c.key} · no activity`;
-      return `<div class="cell" data-l="${c.level}" data-day="${c.key}" ${d ? 'tabindex="0" role="button"' : ''} title="${esc(title)}" aria-label="${esc(title)}"></div>`;
+      const future = c.future ? ' data-future="1"' : '';
+      const title = c.future
+        ? ''
+        : d
+          ? `${c.key} · ${fmtInt(d.calls)} steps · ${fmtMoney(d.cost)} · TTFT ${fmtMs(d.ttftMs)} · ${d.tokPerSec ?? '—'} tok/s`
+          : `${c.key} · no activity`;
+      return `<div class="cell" data-l="${c.level}" data-day="${c.key}"${future} ${d && !c.future ? 'tabindex="0" role="button"' : ''} title="${esc(title)}" aria-label="${esc(title)}"></div>`;
     }).join('')).join('');
     return `
       <div class="months">${months}</div>
@@ -534,6 +548,13 @@
     event.stopPropagation();
     const title = transfer.getData('text/plain') || transfer.getData(SESSION_MIME);
     if (title) insertSessionTitle(title);
+  }
+
+  function pinHeatToEnd() {
+    if (!shadow) return;
+    const el = shadow.querySelector('.heat-scroll');
+    if (!el) return;
+    el.scrollLeft = Math.max(0, el.scrollWidth - el.clientWidth);
   }
 
   function placeSettingsPop() {
@@ -749,9 +770,29 @@
     const dayPop = shadow.querySelector('[data-day-pop]');
     const heatScroll = shadow.querySelector('.heat-scroll');
     if (heatScroll) {
-      // The strip carries a whole year and is wider than the card: open on the
-      // latest weeks, slide with Shift+wheel, and keep scrollbars invisible.
-      heatScroll.scrollLeft = previousHeatAtEnd ? heatScroll.scrollWidth : previousHeatLeft;
+      // The strip carries a whole year and is wider than the card: stay on the
+      // latest weeks unless the user paged away. Setting scrollLeft before the
+      // shadow root has a layout lands at the start, so repeat it after paint.
+      if (previousHeat) heatPinnedToEnd = previousHeatAtEnd;
+      if (heatPinnedToEnd) {
+        pinHeatToEnd();
+        window.requestAnimationFrame(() => {
+          if (heatPinnedToEnd) pinHeatToEnd();
+        });
+        window.setTimeout(() => {
+          if (heatPinnedToEnd) pinHeatToEnd();
+        }, 80);
+      } else if (previousHeatLeft !== null) {
+        heatScroll.scrollLeft = previousHeatLeft;
+      }
+      heatScroll.addEventListener(
+        'scroll',
+        () => {
+          heatPinnedToEnd =
+            heatScroll.scrollLeft + heatScroll.clientWidth >= heatScroll.scrollWidth - 4;
+        },
+        { passive: true },
+      );
       heatScroll.addEventListener(
         'wheel',
         (event) => {
@@ -976,7 +1017,16 @@
       schedule();
       load(true);
     });
-    window.addEventListener('focus', () => load(true));
+    window.addEventListener('focus', () => {
+      load(true);
+      if (heatPinnedToEnd) pinHeatToEnd();
+    });
+    window.addEventListener('resize', () => {
+      if (heatPinnedToEnd) pinHeatToEnd();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && heatPinnedToEnd) pinHeatToEnd();
+    });
     window.addEventListener('resize', placeSettingsPop);
     document.addEventListener('scroll', placeSettingsPop, true);
     timer = setInterval(() => {
