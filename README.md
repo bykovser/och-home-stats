@@ -15,6 +15,7 @@ Cost, activity and LLM timings on OpenChamber's new-session screen, plus one sta
 - **Turn line**: replaces the collapsed "Activity" label with `time · steps · thinking · words · compactions · tokens · tools · code · web · memory · images · vision · searches · created · +A -B · read · failed`. Counts sit in pairs around their symbol, `5 <think> 5742` and `1 <compact> 23k`. Click the row for the native details.
 - **Shell rows**: a shell call becomes `node · check public/chat-turns.js · +2`; click for the raw command and a cleaned list.
 - **Image previews**: Read File rows show a thumbnail and the path. Click for an inline preview, click again for fullscreen; an image smaller than the screen opens at 1:1. Right-click for Open, Reveal or Copy path. Missing files draw nothing.
+- **Read rows**: a text read shows how many lines came back, `Read File app.js · 128 lines`; image reads keep the thumbnail instead.
 - **Day details**: click a heatmap square for date, cost, steps, TTFT, speed, tokens and the day's sessions.
 - **Currency**: costs stay USD in the database; the widget converts them with rates cached for six hours.
 - **Scope**: all projects, read-only. Aggregate numbers and session titles only; no prompts, no message text, no credentials.

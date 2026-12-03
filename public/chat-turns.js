@@ -974,6 +974,13 @@
       line-height: 1.3;
       color: var(--tools-title, var(--foreground, #e9e7de));
     }
+    .och-read-lines {
+      margin-left: 6px;
+      color: var(--muted-foreground, #9b998f);
+      font-size: 11px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
     .och-img-path {
       font-size: 12px;
       line-height: 1.3;
@@ -2707,9 +2714,72 @@
     return isImagePath(path) ? path : null;
   }
 
+  // --- Read rows: how many lines the tool actually returned ---------------
+  function readRowPath(part, info) {
+    const input = part?.state?.input || {};
+    const direct = String(input.path || input.filePath || input.file || '').trim();
+    if (direct) return direct;
+    const title = info?.descSpan?.getAttribute?.('title') || '';
+    return plainText(title || info?.descSpan?.textContent || '');
+  }
+
+  const readLineCache = new WeakMap();
+
+  function readRowLineCount(part) {
+    if (!part || typeof part !== 'object') return 0;
+    const state = part.state || {};
+    if (state.status !== 'completed') return 0;
+    const content = state.content;
+    const cached = readLineCache.get(part);
+    if (cached && cached.content === content) return cached.lines;
+    // Counting lines of a large read result on every scan is wasteful; the
+    // part object is stable, so cache against its content.
+    const lines = Array.isArray(content)
+      ? content.reduce((sum, block) => sum + clientLineCount(block?.text), 0)
+      : clientLineCount(content);
+    readLineCache.set(part, { content, lines });
+    return lines;
+  }
+
+  function clearReadLines(row) {
+    for (const node of [...row.querySelectorAll('[data-och-read-lines]')]) node.remove();
+  }
+
+  function decorateReadRow(row, info) {
+    const part = readReactPart(row);
+    if (!part || part.tool !== 'read') {
+      clearReadLines(row);
+      return;
+    }
+    const path = readRowPath(part, info);
+    // Image rows show a thumbnail lane; a line count there is noise.
+    if (row.hasAttribute('data-och-image-id') || isImagePath(path) || parseImagePath(path)) {
+      clearReadLines(row);
+      return;
+    }
+    const lines = readRowLineCount(part);
+    let badge = row.querySelector('[data-och-read-lines]');
+    if (!lines) {
+      badge?.remove();
+      return;
+    }
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'och-read-lines';
+      badge.setAttribute('data-och-read-lines', '1');
+    }
+    badge.textContent = `${lines} ${lines === 1 ? 'line' : 'lines'}`;
+    badge.title = `${lines} ${lines === 1 ? 'line' : 'lines'} read`;
+    const anchor = info?.descSpan || row;
+    if (anchor === row) {
+      if (badge.parentElement !== row) row.append(badge);
+    } else if (badge.previousElementSibling !== anchor) {
+      anchor.after(badge);
+    }
+  }
+
   function absoluteImagePath(path) {
-    if (isAbsolutePath(path)) return path;
-    const base = currentProjectDirectory();
+    if (isAbsolutePath(path)) return path;    const base = currentProjectDirectory();
     if (!base) return '';
     const separator = base.includes('\\') ? '\\' : '/';
     const normalizedBase = base.replace(/[\\/]+$/, '');
@@ -3228,14 +3298,20 @@
         if (!info) {
           clearShellRow(row);
           clearImageRow(row);
+          clearReadLines(row);
           continue;
         }
         // Shell rows in inline subagent groups are not interactive: leave the
         // app's own summary alone there.
         if (info.title === 'Shell' && row.getAttribute('role') === 'button') decorateShellRow(row, info);
         else clearShellRow(row);
-        if (info.title === 'Read File') decorateImageRow(row, info);
-        else clearImageRow(row);
+        if (info.title === 'Read File') {
+          decorateImageRow(row, info);
+          decorateReadRow(row, info);
+        } else {
+          clearImageRow(row);
+          clearReadLines(row);
+        }
       } catch (error) {
         window.__ochChatTurns.toolError = error instanceof Error ? error.message : String(error);
       }
