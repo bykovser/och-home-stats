@@ -42,7 +42,6 @@
 
   let homeSettings = loadHomeSettings();
   let settingsOpen = false;
-let heatPinnedToEnd = true;
 
   function loadHomeSettings() {
     try {
@@ -648,12 +647,6 @@ let heatPinnedToEnd = true;
       const short = [head, data.fx.source].filter(Boolean).join(' · ');
       return `<span title="${esc(title)}">${esc(short)}</span>`;
     })();
-    // Re-renders (every data refresh) must not shove the strip back to the end.
-    const previousHeat = shadow.querySelector('.heat-scroll');
-    const previousHeatLeft = previousHeat ? previousHeat.scrollLeft : null;
-    const previousHeatAtEnd = previousHeat
-      ? previousHeat.scrollLeft >= previousHeat.scrollWidth - previousHeat.clientWidth - 2
-      : true;
     shadow.innerHTML = `
       <style>${STYLE}</style>
       <div class="wrap">
@@ -770,29 +763,11 @@ let heatPinnedToEnd = true;
     const dayPop = shadow.querySelector('[data-day-pop]');
     const heatScroll = shadow.querySelector('.heat-scroll');
     if (heatScroll) {
-      // The strip carries a whole year and is wider than the card: stay on the
-      // latest weeks unless the user paged away. Setting scrollLeft before the
-      // shadow root has a layout lands at the start, so repeat it after paint.
-      if (previousHeat) heatPinnedToEnd = previousHeatAtEnd;
-      if (heatPinnedToEnd) {
-        pinHeatToEnd();
-        window.requestAnimationFrame(() => {
-          if (heatPinnedToEnd) pinHeatToEnd();
-        });
-        window.setTimeout(() => {
-          if (heatPinnedToEnd) pinHeatToEnd();
-        }, 80);
-      } else if (previousHeatLeft !== null) {
-        heatScroll.scrollLeft = previousHeatLeft;
-      }
-      heatScroll.addEventListener(
-        'scroll',
-        () => {
-          heatPinnedToEnd =
-            heatScroll.scrollLeft + heatScroll.clientWidth >= heatScroll.scrollWidth - 4;
-        },
-        { passive: true },
-      );
+      // Always open on the latest week. A freshly inserted shadow tree has no
+      // layout yet, so the first scrollLeft lands at zero; pin again after paint.
+      pinHeatToEnd();
+      window.requestAnimationFrame(pinHeatToEnd);
+      window.setTimeout(pinHeatToEnd, 80);
       heatScroll.addEventListener(
         'wheel',
         (event) => {
@@ -1019,13 +994,11 @@ let heatPinnedToEnd = true;
     });
     window.addEventListener('focus', () => {
       load(true);
-      if (heatPinnedToEnd) pinHeatToEnd();
+      pinHeatToEnd();
     });
-    window.addEventListener('resize', () => {
-      if (heatPinnedToEnd) pinHeatToEnd();
-    });
+    window.addEventListener('resize', pinHeatToEnd);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && heatPinnedToEnd) pinHeatToEnd();
+      if (!document.hidden) pinHeatToEnd();
     });
     window.addEventListener('resize', placeSettingsPop);
     document.addEventListener('scroll', placeSettingsPop, true);
