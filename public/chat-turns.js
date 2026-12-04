@@ -778,6 +778,20 @@
       line-height: 1.45;
       vertical-align: 1px;
     }
+    .och-shell-output {
+      display: inline-block;
+      margin-inline-start: 5px;
+      padding: 0 6px;
+      border: 1px solid var(--border, #3b3b34);
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--foreground, #e9e7de) 5%, transparent);
+      color: var(--muted-foreground);
+      font-size: .78em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.45;
+      vertical-align: 1px;
+    }
+    .och-shell-output-text { max-height: 220px; overflow: auto; }
     .och-shell-panel {
       margin: 2px 0 8px 20px;
       padding: 2px 0 2px 12px;
@@ -2279,7 +2293,93 @@
       shell.sig = sig;
       shellCache.set(sig, shell);
     }
-    return { sig, info, shell: shellCache.get(sig) };
+    return { sig, info, shell: shellCache.get(sig), part };
+  }
+
+  // The command's own output: a count for the row pill and a bounded preview
+  // for the panel. Cached by part so a large result is not re-split every scan.
+  const shellOutputCache = new WeakMap();
+  const shellTextEncoder = new TextEncoder();
+
+  function shellOutput(part) {
+    if (!part || typeof part !== 'object') return null;
+    const state = part.state || {};
+    if (state.status !== 'completed') return null;
+    const content = state.content;
+    const cached = shellOutputCache.get(part);
+    if (cached && cached.content === content) return cached.value;
+    const text = Array.isArray(content)
+      ? content.map((block) => String(block?.text ?? '')).join('\n')
+      : typeof content === 'string'
+        ? content
+        : '';
+    let value = null;
+    if (text) {
+      const lines = text.split(/\r?\n/);
+      if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+      value = {
+        text,
+        lines: lines.length,
+        bytes: shellTextEncoder.encode(text).length,
+      };
+    }
+    shellOutputCache.set(part, { content, value });
+    return value;
+  }
+
+  function updateShellOutput(span, output) {
+    let pill = span.querySelector('.och-shell-output');
+    if (!output || output.lines === 0) {
+      pill?.remove();
+      return;
+    }
+    if (!pill) {
+      pill = document.createElement('span');
+      pill.className = 'och-shell-output';
+      const more = span.querySelector('.och-shell-more');
+      if (more) more.after(pill);
+      else span.append(pill);
+    }
+    const label = `output ${output.lines}`;
+    if (pill.textContent !== label) pill.textContent = label;
+    pill.title = `${output.lines} ${output.lines === 1 ? 'line' : 'lines'} · ${output.bytes} bytes`;
+  }
+
+  function shellOutputPreview(output) {
+    const lines = output.text.split(/\r?\n/);
+    if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+    const limit = 40;
+    const shown = lines.slice(0, limit);
+    const rest = lines.length - shown.length;
+    return { text: shown.join('\n'), rest };
+  }
+
+  function renderShellPanelOutput(panel, output) {
+    const existing = panel.querySelector('.och-shell-output-block');
+    if (!output || output.lines === 0) {
+      existing?.remove();
+      return;
+    }
+    let block = existing;
+    if (!block) {
+      block = document.createElement('div');
+      block.className = 'och-shell-output-block';
+      const label = document.createElement('div');
+      label.className = 'och-shell-label';
+      label.textContent = 'Output';
+      const pre = document.createElement('pre');
+      pre.className = 'och-shell-raw och-shell-output-text';
+      block.append(label, pre);
+      panel.append(block);
+    }
+    const pre = block.querySelector('.och-shell-output-text');
+    if (!pre) return;
+    const sig = `${output.lines}:${output.bytes}`;
+    if (pre.getAttribute('data-och-output-sig') === sig) return;
+    pre.setAttribute('data-och-output-sig', sig);
+    const preview = shellOutputPreview(output);
+    pre.textContent = preview.rest > 0 ? `${preview.text}\n… +${preview.rest} more lines` : preview.text;
+    pre.title = `${output.lines} lines · ${output.bytes} bytes`;
   }
 
   function renderShellSpan(span, shell, open, sig) {
@@ -2313,7 +2413,7 @@
     }
   }
 
-  function createShellPanel(shell) {
+  function createShellPanel(shell, output = null) {
     const panel = document.createElement('div');
     panel.className = 'och-shell-panel';
     panel.hidden = true;
@@ -2365,6 +2465,7 @@
       note.textContent = 'Complex command: shown raw, not split.';
       panel.append(note);
     }
+    renderShellPanelOutput(panel, output);
     return panel;
   }
 
@@ -2374,11 +2475,13 @@
       clearShellRow(row);
       return;
     }
-    const { sig, shell } = derived;
+    const { sig, shell, part } = derived;
     const rowKey = shellRowKey(row);
     const open = shellOpen.has(rowKey);
     const span = info.descSpan;
     renderShellSpan(span, shell, open, sig);
+    const output = shellOutput(part);
+    updateShellOutput(span, output);
     row.setAttribute('data-och-shell-row', '1');
 
     let panelId = row.getAttribute('data-och-shell-panelid');
@@ -2389,11 +2492,12 @@
           panelId = `och-shell-${++shellSeq}`;
           row.setAttribute('data-och-shell-panelid', panelId);
         }
-        panel = createShellPanel(shell);
+        panel = createShellPanel(shell, output);
         panel.setAttribute('data-och-shell-panel', panelId);
         row.after(panel);
       }
       panel.hidden = false;
+      renderShellPanelOutput(panel, output);
       span.setAttribute('aria-expanded', 'true');
     } else {
       if (panel) {

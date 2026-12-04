@@ -13,7 +13,7 @@ Cost, activity and LLM timings on OpenChamber's new-session screen, plus one sta
 - **New-session screen**: cost today, 7 and 30 days, cache hit rate, all-time cost and tokens, 7-day TTFT, generation speed, average step, and a 52-week activity heatmap. A taller card gives the day squares more room.
 - **Balance**: the remaining DeepSeek balance above the all-time total, in the picked currency.
 - **Turn line**: replaces the collapsed "Activity" label with `time · steps · thinking · words · compactions · tokens · tools · code · web · memory · images · vision · searches · created · +A -B · read · failed`. Counts sit in pairs around their symbol, `5 <think> 5742` and `1 <compact> 23k`. Click the row for the native details.
-- **Shell rows**: a shell call becomes `node · check public/chat-turns.js · +2`; click for the raw command and a cleaned list.
+- **Shell rows**: a shell call becomes `node · check public/chat-turns.js · +2` with an `output N` pill; click for the raw command, a cleaned list and the command's output.
 - **Image previews**: Read File rows show a thumbnail and the path. Click for an inline preview, click again for fullscreen; an image smaller than the screen opens at 1:1. Right-click for Open, Reveal or Copy path. Missing files draw nothing.
 - **Read rows**: a text read shows how many lines came back, `Read File app.js · 128 lines`; image reads keep the thumbnail instead.
 - **Day details**: click a heatmap square for date, cost, steps, TTFT, speed, tokens and the day's sessions.
