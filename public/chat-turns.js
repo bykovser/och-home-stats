@@ -137,6 +137,7 @@
   const client = {
     sessionID: '',
     messages: new Map(),
+    parts: new Map(),
     turns: new Map(),
     aliases: new Map(),
     missing: new Set(),
@@ -166,6 +167,7 @@
   function resetClient(sessionID) {
     client.sessionID = sessionID;
     client.messages = new Map();
+    client.parts = new Map();
     client.turns = new Map();
     client.aliases = new Map();
     client.missing = new Set();
@@ -467,8 +469,23 @@
     for (const item of items) {
       if (!item || typeof item.id !== 'string') continue;
       client.messages.set(item.id, item);
+      if (Array.isArray(item.content)) {
+        for (const part of item.content) {
+          if (part && typeof part.id === 'string') client.parts.set(part.id, part);
+        }
+      }
     }
     rebuildClientTurns();
+  }
+
+  function fullPartFor(part) {
+    if (!part || typeof part !== 'object') return null;
+    const full = typeof part.id === 'string' ? client.parts.get(part.id) : null;
+    if (full) {
+      const state = full.state || {};
+      if (typeof state.output === 'string' || state.content != null) return full;
+    }
+    return part;
   }
 
   function clientTurnFor(id) {
@@ -2302,10 +2319,11 @@
   const shellTextEncoder = new TextEncoder();
 
   function shellOutput(part) {
-    if (!part || typeof part !== 'object') return null;
-    const state = part.state || {};
+    const source = fullPartFor(part);
+    if (!source || typeof source !== 'object') return null;
+    const state = source.state || {};
     if (state.status !== 'completed') return null;
-    const content = state.content;
+    const content = state.output ?? state.content;
     const cached = shellOutputCache.get(part);
     if (cached && cached.content === content) return cached.value;
     const text = Array.isArray(content)
@@ -2830,10 +2848,11 @@
   const readLineCache = new WeakMap();
 
   function readRowLineCount(part) {
-    if (!part || typeof part !== 'object') return 0;
-    const state = part.state || {};
+    const source = fullPartFor(part);
+    if (!source || typeof source !== 'object') return 0;
+    const state = source.state || {};
     if (state.status !== 'completed') return 0;
-    const content = state.content;
+    const content = state.output ?? state.content;
     const cached = readLineCache.get(part);
     if (cached && cached.content === content) return cached.lines;
     // Counting lines of a large read result on every scan is wasteful; the
@@ -3489,7 +3508,7 @@
             panelId = `och-shell-${++shellSeq}`;
             row.setAttribute('data-och-shell-panelid', panelId);
           }
-          panel = createShellPanel(derived.shell);
+          panel = createShellPanel(derived.shell, shellOutput(derived.part));
           panel.setAttribute('data-och-shell-panel', panelId);
           row.after(panel);
         }
