@@ -74,9 +74,6 @@
     [data-och-home-stats-draft="true"] form[data-prompt-history-search-owner="true"] > .chat-input-column.mb-7.text-center {
       display: none !important;
     }
-    [data-och-home-stats-draft="true"] form[data-prompt-history-search-owner="true"] > .chat-input-column.relative.overflow-visible > div:first-child:not([data-dictation-host]) {
-      display: none !important;
-    }
   `;
 
   const fmtUsd = (n) => {
